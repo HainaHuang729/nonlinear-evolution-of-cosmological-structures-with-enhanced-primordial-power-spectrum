@@ -1,8 +1,8 @@
-# Nonlinear Structure Formation with Enhanced Small-Scale Primordial Power Spectrum
+# Nonlinear Structure Formation with Enhanced Small-Scale Primordial Power Spectra
 
 This repository contains the manuscript source, manuscript figures, reduced
 numerical data, and figure-regeneration scripts for the article *Nonlinear
-Structure Formation with Enhanced Small-Scale Primordial Power Spectrum*.
+Structure Formation with Enhanced Small-Scale Primordial Power Spectra*.
 
 ## Quick Start
 
