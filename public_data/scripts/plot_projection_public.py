@@ -11,6 +11,7 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.image as mpimg
+from matplotlib.lines import Line2D
 import matplotlib.patheffects as pe
 import matplotlib.pyplot as plt
 
@@ -48,6 +49,38 @@ def panel_origin(row: int, col: int) -> tuple[float, float]:
     return x0, y0
 
 
+def draw_scale_bar(fig: plt.Figure, row: int = 0, col: int = 0) -> None:
+    """Draw a 5 h^-1 Mpc comoving scale bar (20% of the 25 h^-1 Mpc box) in one panel."""
+    x0, y0 = panel_origin(row, col)
+    bar_len = 0.20 * AXIS_WIDTH
+    x_end = x0 + 0.955 * AXIS_WIDTH
+    x_start = x_end - bar_len
+    y_bar = y0 + 0.055 * AXIS_WIDTH
+    bar = Line2D(
+        [x_start, x_end],
+        [y_bar, y_bar],
+        transform=fig.transFigure,
+        color="white",
+        linewidth=3.2,
+        solid_capstyle="butt",
+        path_effects=[pe.withStroke(linewidth=5.0, foreground="black", alpha=0.80)],
+        zorder=10,
+    )
+    fig.add_artist(bar)
+    fig.text(
+        0.5 * (x_start + x_end),
+        y_bar + 0.014 * AXIS_WIDTH,
+        r"$5\,h^{-1}{\rm Mpc}$",
+        fontsize=LABEL_FONTSIZE - 1,
+        color="white",
+        weight="bold",
+        ha="center",
+        va="bottom",
+        path_effects=LABEL_EFFECTS,
+        zorder=10,
+    )
+
+
 def main() -> None:
     if not CLEAN_INPUT.exists():
         raise FileNotFoundError(f"Missing released projection mosaic: {CLEAN_INPUT}")
@@ -78,6 +111,8 @@ def main() -> None:
             linespacing=0.95,
             path_effects=LABEL_EFFECTS,
         )
+
+    draw_scale_bar(fig, row=0, col=0)
 
     OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(OUTPUT_PATH, dpi=dpi, pad_inches=0)

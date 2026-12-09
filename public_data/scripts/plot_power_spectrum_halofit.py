@@ -48,7 +48,7 @@ n_k = 300
 k_h = np.logspace(np.log10(k_min), np.log10(k_max), n_k)  # h/Mpc, for plotting and simulation comparison
 k_ccl = k_h * h_val  # 1/Mpc, as expected by CCL
 N_PLOT_BINS = 35
-MESH_N = 1024
+MESH_N = 1024  # Fallback only when .npz metadata omits analysis resolution
 BOX_25_HMPC = 25.0
 BOX_128_HMPC = 128.0
 BOX_256_HMPC = 256.0
@@ -209,6 +209,23 @@ def load_simulation_data(file_template, snap):
     P_sim = data['P']          # (Mpc/h)^3
     z_sim = float(data['z'])
     return k_sim, P_sim, z_sim
+
+
+def load_simulation_nyquist(file_template, snap, box_hinv_mpc, fallback_mesh_n=MESH_N):
+    """Derive analysis and particle Nyquist wavenumbers from .npz metadata when available."""
+    fname = file_template.format(snap)
+    with np.load(fname) as data:
+        k_ny_analysis = (
+            float(np.asarray(data['k_nyquist_analysis']).item())
+            if 'k_nyquist_analysis' in data.files
+            else np.pi * float(int(np.asarray(data['resolution']).item()) if 'resolution' in data.files else fallback_mesh_n) / float(box_hinv_mpc)
+        )
+        k_ny_particle = (
+            float(np.asarray(data['k_nyquist_particle']).item())
+            if 'k_nyquist_particle' in data.files
+            else np.pi * float(round(int(np.asarray(data['n_particles']).item()) ** (1.0 / 3.0)) if 'n_particles' in data.files else fallback_mesh_n) / float(box_hinv_mpc)
+        )
+    return {"k_nyquist_analysis": k_ny_analysis, "k_nyquist_particle": k_ny_particle}
 
 def load_optional_simulation_data(file_template, snap):
     fname = file_template.format(snap)

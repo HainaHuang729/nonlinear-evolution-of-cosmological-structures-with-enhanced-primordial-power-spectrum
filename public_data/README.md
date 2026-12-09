@@ -14,9 +14,9 @@ product rather than by raw simulation output.
 - `figure_data/input_power_spectra/`: input linear matter spectra.
 - `figure_data/fof_hmf/`: binned FoF halo mass-function points and Reed07 relative differences.
 - `figure_data/m200c_hmf/`: binned `M200c` halo mass-function points (`dn_dlnM`) used to derive the B16 relative differences.
-- `figure_data/halo_bias/`: SOAP $M_{200m}$ and FOF halo--matter bias measurements across the $25$ and $256\,h^{-1}{\rm Mpc}$ boxes (including the 23 passing ${\rm BT}_{k_p=10}$ $256\,h^{-1}{\rm Mpc}$ SOAP bins).
+- `figure_data/halo_bias/`: distinct-SO $M_{200m}$ halo--matter bias measurements across the $25$ and $256\,h^{-1}{\rm Mpc}$ boxes (including the 23 passing ${\rm BT}_{k_p=10}$ $256\,h^{-1}{\rm Mpc}$ distinct-SO bins; archived FOF rows retained for revision traceability).
 - `figure_data/halfmass_redshift/`: same-TrackId half-mass redshift points and summaries.
-- `figure_data/mass_assembly_history/`: same-TrackId median FOF mass histories and 16th--84th percentile halo-to-halo intervals for PL and the `kp=1` BT model, the Correa curves based on the published mass-dependent relations, and the normalized BT/PL assembly ratio used in `mass-assembly-history-correa.png`. The half-mass-closure tables are retained only as diagnostics and are not used by the figure script.
+- `figure_data/mass_assembly_history/`: same-TrackId median FOF mass histories and 16th--84th percentile halo-to-halo intervals for PL and the `kp=1` BT model, the Planck 2018 Neistein--Dekel EPS ODE curves (`q=3.0`), and the normalized BT/PL assembly ratio used in `mass-assembly-history-correa.png`. The archived Correa and half-mass-closure tables are retained only as diagnostics and are not used by the figure script.
 - `figure_data/mass_accretion/`: archived accretion diagnostics retained for revision traceability. They are not used by the current manuscript figures.
 - `figure_data/halo_density/`: archived concentration-derived NFW curves for the retired `halo-density.png`; not used by the current manuscript figures.
 - `figure_data/halo_density_radial/`: direct particle-count radial density profiles, BT/PL ratios, and compact most-bound caches (`cache_mb/`) used in `halo-density-radial-mb-corrected.png`.
@@ -26,7 +26,7 @@ product rather than by raw simulation output.
 - `figure_data/nonlinear_power_spectrum/`: historical power-spectrum comparisons and the (z=0) FFT-mesh convergence diagnostic.
 - `figure_data/appendix_fof_gap_stitching/`: archived gap-stitching diagnostic retained for revision traceability; not used by the current manuscript.
 - `figure_data/fof_hmf_resolution/`: appendix FOF mass-function resolution and volume check data.
-- `scripts/reproduce_all_figures.py`: one-command regeneration and validation of all 14 active manuscript figures.
+- `scripts/reproduce_all_figures.py`: one-command regeneration and validation of all 13 active manuscript figures.
 - `scripts/README.md`: scripts grouped by final-figure plotting, upstream reduction, validation, workflow, and archived use.
 - `scripts/SCRIPT_MANIFEST.csv`: one row for every article script, including its status and execution scope.
 - `scripts/summarize_concentration_metrics.py`: regenerates the released concentration accuracy and mass-range scatter summaries.
@@ -42,7 +42,7 @@ The raw SWIFT snapshots and complete HBT-HERONS/SOAP catalogs are much larger th
 the manuscript source package; the reduced files here are the data products
 used for the manuscript figures and numerical comparisons.
 
-The complete v1.2.0 archive supersedes v1.1.0 ([Zenodo v1.1.0](https://doi.org/10.5281/zenodo.23788725)) and includes the 74.2 MiB compact catalog with individual halo inputs used
+The complete v1.2.0 archive on [Zenodo v1.2.0](https://doi.org/10.5281/zenodo.24455135) supersedes v1.1.0 ([Zenodo v1.1.0](https://doi.org/10.5281/zenodo.23788725)) and includes the 74.2 MiB compact catalog with individual halo inputs used
 for the FOF and `M200c` mass functions, concentration relation, mass-assembly
 histories, and radial-profile sample, together with clean projection inputs,
 most-bound radial caches, relaxation concentration tables, and project Colossus
@@ -52,6 +52,6 @@ the catalog contents, selection rules, checksums, and validation procedure.
 Paths recorded in `MANIFEST.csv` point to the local project locations from
 which earlier reduced products were assembled. In the assembled archive, run
 `python public_data/scripts/reproduce_all_figures.py` from any location to
-write and validate all 14 figures under `reproduced_figures/`. Raw-data
+write and validate all 13 figures under `reproduced_figures/`. Raw-data
 reduction scripts retain project path defaults because the full snapshots are
 not distributed; the figure-regeneration path does not use those paths.

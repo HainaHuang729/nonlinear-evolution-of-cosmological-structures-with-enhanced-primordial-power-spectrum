@@ -16,7 +16,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
-from matplotlib.ticker import FixedLocator, FuncFormatter, NullFormatter
+from matplotlib.ticker import FixedLocator, FuncFormatter, LogLocator, NullFormatter
 
 SCRIPT_PATH = Path(__file__).resolve()
 if str(SCRIPT_PATH.parent) not in sys.path:
@@ -230,7 +230,7 @@ def halo_particle_profile(snapshot, center, r200_mpc, cell_mins, cell_maxs, offs
 def particle_radial_stack(snapshot_path, catalog, halo_idx):
     """Median stack of particle-binned profiles for selected halos."""
     if halo_idx.size == 0:
-        return None, None, None, None, None
+        return None, None, None, None, None, None, None
 
     profiles = []
     power_radii = []
@@ -256,20 +256,21 @@ def particle_radial_stack(snapshot_path, catalog, halo_idx):
 
     rho = np.asarray(profiles, dtype=float)
     rho_med = np.nanmedian(rho, axis=0)
+    rho_lo, rho_hi = np.nanpercentile(rho, [16.0, 84.0], axis=0)
     if rho.shape[0] > 1:
         rng = np.random.default_rng(12345)
         boot_idx = rng.integers(0, rho.shape[0], size=(RADIAL_BOOTSTRAPS, rho.shape[0]))
         boot_med = np.nanmedian(rho[boot_idx, :], axis=1)
-        rho_lo, rho_hi = np.nanpercentile(boot_med, [16.0, 84.0], axis=0)
+        rho_boot_lo, rho_boot_hi = np.nanpercentile(boot_med, [16.0, 84.0], axis=0)
     else:
-        rho_lo = rho_med.copy()
-        rho_hi = rho_med.copy()
+        rho_boot_lo = rho_med.copy()
+        rho_boot_hi = rho_med.copy()
     power_radius = float(np.nanmedian(np.asarray(power_radii, dtype=float)))
-    return RADIAL_X, rho_med, rho_lo, rho_hi, power_radius
+    return RADIAL_X, rho_med, rho_lo, rho_hi, power_radius, rho_boot_lo, rho_boot_hi
 
 
 def mass_label_text(target_mass, nsample):
-    return rf"$\log_{{10}}M_{{200m}}={np.log10(target_mass):.1f}$"
+    return rf"$\log_{{10}}(M_{{200m}}/M_\odot)={np.log10(target_mass):.1f}$"
 
 
 def sample_label_text(sample_counts):
@@ -278,7 +279,7 @@ def sample_label_text(sample_counts):
         return "particle radial median"
     if min(counts) == max(counts):
         return rf"particle radial median, $N={min(counts)}$"
-    return rf"particle radial median, $N={min(counts)}$--{max(counts)}"
+    return rf"particle radial median, $N={min(counts)}$–{max(counts)}"
 
 
 def safe_label(label):
@@ -321,7 +322,17 @@ def load_cached_profile(label, target_mass):
     data = np.load(path)
     if "power_radius" not in data.files:
         return None, None
-    profile = (data["x"], data["rho_med"], data["rho_lo"], data["rho_hi"], float(data["power_radius"]))
+    rho_boot_lo = data["rho_boot_lo"] if "rho_boot_lo" in data.files else data["rho_lo"]
+    rho_boot_hi = data["rho_boot_hi"] if "rho_boot_hi" in data.files else data["rho_hi"]
+    profile = (
+        data["x"],
+        data["rho_med"],
+        data["rho_lo"],
+        data["rho_hi"],
+        float(data["power_radius"]),
+        rho_boot_lo,
+        rho_boot_hi,
+    )
     return profile, int(data["nhalo"])
 
 
@@ -330,13 +341,15 @@ def save_cached_profile(label, target_mass, profile, nhalo):
     if path is None or profile[0] is None:
         return
     path.parent.mkdir(parents=True, exist_ok=True)
-    x, rho_med, rho_lo, rho_hi, power_radius = profile
+    x, rho_med, rho_lo, rho_hi, power_radius, rho_boot_lo, rho_boot_hi = profile
     np.savez_compressed(
         path,
         x=x,
         rho_med=rho_med,
         rho_lo=rho_lo,
         rho_hi=rho_hi,
+        rho_boot_lo=rho_boot_lo,
+        rho_boot_hi=rho_boot_hi,
         power_radius=np.asarray(power_radius, dtype=float),
         power_kappa_threshold=np.asarray(POWER_KAPPA_THRESHOLD, dtype=float),
         power_reference_overdensity_crit=np.asarray(POWER_REFERENCE_OVERDENSITY_CRIT, dtype=float),
@@ -347,14 +360,14 @@ def save_cached_profile(label, target_mass, profile, nhalo):
 
 def compute_or_load_profile(label, snapshot_path, catalog, target_mass):
     if RADIAL_ONLY_MASSES and not any(np.isclose(target_mass, m) for m in RADIAL_ONLY_MASSES):
-        return (None, None, None, None, None), 0
+        return (None, None, None, None, None, None, None), 0
     cached, nhalo = load_cached_profile(label, target_mass)
     if cached is not None:
         print(f"{label} M={target_mass:.2e}: loaded cached radial sample {nhalo}")
         return cached, nhalo
     if RADIAL_ONLY_LABELS and label not in RADIAL_ONLY_LABELS:
         print(f"{label} M={target_mass:.2e}: skipped, cache missing")
-        return (None, None, None, None, None), 0
+        return (None, None, None, None, None, None, None), 0
 
     halo_idx = select_mass_bin_halos(catalog, target_mass, RADIAL_MAX_HALOS_PER_BIN)
     print(f"{label} M={target_mass:.2e}: radial sample {halo_idx.size}")
@@ -439,7 +452,10 @@ def plot_trial():
                 bt_profile = panel_profiles.get(label)
                 if bt_profile is None:
                     continue
-                x_ratio, ratio, yerr_low, yerr_high = calculate_ratio_profile(bt_profile[:4], pl_profile[:4])
+                x_ratio, ratio, yerr_low, yerr_high = calculate_ratio_profile(
+                    bt_profile[:4],
+                    pl_profile[:4],
+                )
                 ratio_ax.errorbar(
                     x_ratio,
                     ratio,
@@ -477,11 +493,15 @@ def plot_trial():
             transform=ax.transAxes,
             verticalalignment="bottom",
             horizontalalignment="left",
-            fontsize=7.8,
+            fontsize=8.4,
             bbox=dict(facecolor="white", edgecolor="none", alpha=0.88, pad=0.8),
         )
         ax.set_xscale("log")
         ax.set_yscale("log")
+        ax.set_ylim(3.5e2, 4.5e8)
+        ax.yaxis.set_major_locator(FixedLocator([1e3, 1e4, 1e5, 1e6, 1e7, 1e8]))
+        ax.yaxis.set_minor_locator(LogLocator(base=10.0, subs=np.arange(2, 10) * 0.1, numticks=100))
+        ax.yaxis.set_minor_formatter(NullFormatter())
         ratio_ax.set_xscale("log")
         ratio_ax.set_yscale("log")
         ratio_ax.set_ylim(0.45, 4.5)
@@ -527,21 +547,21 @@ def plot_trial():
     ]
     legend_kwargs = dict(
         loc="upper right",
-        bbox_to_anchor=(0.985, 0.88),
-        fontsize=6.1,
+        bbox_to_anchor=(0.985, 0.965),
+        fontsize=7.6,
         frameon=True,
-        framealpha=0.72,
+        framealpha=0.82,
         edgecolor="none",
-        borderpad=0.16,
-        labelspacing=0.08,
-        handlelength=1.05,
-        handletextpad=0.25,
+        borderpad=0.18,
+        labelspacing=0.10,
+        handlelength=1.15,
+        handletextpad=0.30,
     )
     axes[0, 0].legend(
         stack_handles,
         [DISPLAY_LABELS["PL"], DISPLAY_LABELS["BTKP1"], DISPLAY_LABELS["BTKP10"]],
         title=sample_label_text(all_sample_counts),
-        title_fontsize=6.1,
+        title_fontsize=7.8,
         **legend_kwargs,
     )
     axes[0, min(1, n_cols - 1)].legend(
@@ -553,7 +573,7 @@ def plot_trial():
             rf"{POWER_CRITERION_LABEL} $\kappa={POWER_KAPPA_THRESHOLD:g}$",
         ],
         title=f"{THEORY_CONCENTRATION_LABEL} NFW",
-        title_fontsize=6.1,
+        title_fontsize=7.8,
         **legend_kwargs,
     )
 

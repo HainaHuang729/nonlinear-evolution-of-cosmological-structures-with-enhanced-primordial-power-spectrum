@@ -58,7 +58,8 @@ POWER_RESIDUAL_CSV_PATH = (
     FIGURE_DATA_ROOT / "power_spectrum_hmcode_residuals_finite_box.csv"
 )
 
-MESH_N = 1024
+MESH_N = 1024  # Fallback only when input metadata omits analysis mesh resolution
+DEFAULT_PARTICLE_MESH_N = 1024
 ADOPTED_KF_MULTIPLIER = 4.0
 ADOPTED_KNY_MULTIPLIER = 0.25
 PLOT_K_MIN = 1.0e-2
@@ -199,16 +200,31 @@ def valid_positive(value):
     return np.isfinite(value) and value > 0
 
 
-def finite_box_scales(box_length_hinv_mpc):
-    """Return the box scales and adopted display limits."""
+def finite_box_scales(
+    box_length_hinv_mpc,
+    *,
+    analysis_mesh_n=MESH_N,
+    particle_mesh_n=DEFAULT_PARTICLE_MESH_N,
+):
+    """Return box scales, distinguishing analysis mesh Nyquist from particle Nyquist."""
     k_fundamental = 2.0 * np.pi / box_length_hinv_mpc
-    k_nyquist = np.pi * MESH_N / box_length_hinv_mpc
+    k_nyquist_analysis = np.pi * float(analysis_mesh_n) / box_length_hinv_mpc
+    k_nyquist_particle = np.pi * float(particle_mesh_n) / box_length_hinv_mpc
     return {
         "k_fundamental": k_fundamental,
         "k_adopted_min": ADOPTED_KF_MULTIPLIER * k_fundamental,
-        "k_nyquist": k_nyquist,
-        "k_adopted_max": ADOPTED_KNY_MULTIPLIER * k_nyquist,
+        "k_nyquist": k_nyquist_analysis,
+        "k_nyquist_analysis": k_nyquist_analysis,
+        "k_nyquist_particle": k_nyquist_particle,
+        "k_adopted_max": ADOPTED_KNY_MULTIPLIER * k_nyquist_analysis,
     }
+
+
+def analysis_mesh_from_metadata(npz_data, *, fallback_mesh_n=MESH_N):
+    """Read analysis mesh resolution from .npz provenance metadata when present."""
+    if "resolution" in npz_data:
+        return int(np.asarray(npz_data["resolution"]).item())
+    return int(fallback_mesh_n)
 
 
 def row_arrays(rows, y_key):

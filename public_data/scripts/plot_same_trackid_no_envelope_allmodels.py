@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import csv
 import gc
 import os
 import shutil
@@ -15,7 +16,10 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
-import pandas as pd
+try:
+    import pandas as pd
+except ImportError:
+    pd = None
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -35,6 +39,7 @@ from cosmology_plot_style import (  # noqa: E402
     apply_journal_style,
     sparse_errorbar,
     format_axes,
+    mark_pivot_masses,
     save_publication_figure,
 )
 
@@ -248,40 +253,56 @@ def model_points(model: str, info: dict) -> pd.DataFrame:
     return points
 
 
-def summarize(points: pd.DataFrame) -> pd.DataFrame:
-    rows = []
-    for model, sub_model in points.groupby("model", sort=False):
-        low = sub_model[sub_model["M0_mean_msun"] < 1.0e9]
-        resolved = sub_model[sub_model["M0_mean_msun"] >= 1.0e9]
+def _read_csv_rows(path: Path) -> list[dict[str, str]]:
+    with path.open(newline="", encoding="utf-8") as handle:
+        return list(csv.DictReader(handle))
+
+
+def summarize_rows(rows_in: list[dict[str, str]]) -> list[dict[str, object]]:
+    by_model: dict[str, list[dict[str, str]]] = {}
+    for row in rows_in:
+        by_model.setdefault(row["model"], []).append(row)
+    summary_rows: list[dict[str, object]] = []
+    for model, sub in by_model.items():
+        m0 = np.array([float(r["M0_mean_msun"]) for r in sub], dtype=float)
+        n_halos = np.array([int(float(r["n_halos"])) for r in sub], dtype=int)
+        n_total = np.array([int(float(r["n_halos_total"])) for r in sub], dtype=int)
+        low_mask = m0 < 1.0e9
+        res_mask = m0 >= 1.0e9
         for fit, col in [
             ("BK09 original", "dz_bk09_original"),
             ("COCO/Hellwing16", "dz_coco_hellwing16"),
         ]:
-            rows.append(
+            vals = np.array([float(r[col]) for r in sub], dtype=float)
+            summary_rows.append(
                 {
                     "model": model,
                     "dataset": "sameTrackId_rawAdjacent_noGap_noEnvelope_warrenFOF",
                     "fit": fit,
-                    "n_bins": int(len(sub_model)),
-                    "n_halos": int(sub_model["n_halos"].sum()),
-                    "n_halos_total": int(sub_model["n_halos_total"].sum()),
-                    "selected_fraction": float(sub_model["n_halos"].sum() / sub_model["n_halos_total"].sum()),
-                    "mean_dz": float(sub_model[col].mean()),
-                    "mae_dz": float(sub_model[col].abs().mean()),
-                    "rms_dz": float(np.sqrt(np.mean(sub_model[col] ** 2))),
-                    "low_mass_n_bins_M_lt_1e9": int(len(low)),
-                    "low_mass_mean_dz_M_lt_1e9": float(low[col].mean()) if len(low) else np.nan,
-                    "low_mass_mae_dz_M_lt_1e9": float(low[col].abs().mean()) if len(low) else np.nan,
-                    "resolved_n_bins_M_ge_1e9": int(len(resolved)),
-                    "resolved_mean_dz_M_ge_1e9": float(resolved[col].mean()) if len(resolved) else np.nan,
-                    "resolved_mae_dz_M_ge_1e9": float(resolved[col].abs().mean()) if len(resolved) else np.nan,
-                    "resolved_max_abs_dz_M_ge_1e9": float(resolved[col].abs().max()) if len(resolved) else np.nan,
+                    "n_bins": len(sub),
+                    "n_halos": int(n_halos.sum()),
+                    "n_halos_total": int(n_total.sum()),
+                    "selected_fraction": float(n_halos.sum() / n_total.sum()),
+                    "mean_dz": float(vals.mean()),
+                    "mae_dz": float(np.abs(vals).mean()),
+                    "rms_dz": float(np.sqrt(np.mean(vals**2))),
+                    "low_mass_n_bins_M_lt_1e9": int(low_mask.sum()),
+                    "low_mass_mean_dz_M_lt_1e9": float(vals[low_mask].mean()) if np.any(low_mask) else np.nan,
+                    "low_mass_mae_dz_M_lt_1e9": float(np.abs(vals[low_mask]).mean()) if np.any(low_mask) else np.nan,
+                    "resolved_n_bins_M_ge_1e9": int(res_mask.sum()),
+                    "resolved_mean_dz_M_ge_1e9": float(vals[res_mask].mean()) if np.any(res_mask) else np.nan,
+                    "resolved_mae_dz_M_ge_1e9": float(np.abs(vals[res_mask]).mean()) if np.any(res_mask) else np.nan,
+                    "resolved_max_abs_dz_M_ge_1e9": float(np.abs(vals[res_mask]).max()) if np.any(res_mask) else np.nan,
                 }
             )
-    return pd.DataFrame(rows)
+    return summary_rows
 
 
-def plot(points: pd.DataFrame, output_path: Path = OUT_FIG) -> None:
+def summarize(points: "pd.DataFrame"):
+    return pd.DataFrame(summarize_rows(points.to_dict(orient="records")))
+
+
+def plot_from_rows(point_rows: list[dict[str, str]], output_path: Path = OUT_FIG) -> None:
     apply_journal_style(base_fontsize=8.8)
     fig, (ax, ratio_ax) = plt.subplots(
         2, 1, figsize=(3.55, 3.12), sharex=True,
@@ -295,24 +316,43 @@ def plot(points: pd.DataFrame, output_path: Path = OUT_FIG) -> None:
     bk09, = ax.plot(mgrid, bk09_original(mgrid), color="0.38", lw=1.3, ls="-.", label="BK09")
     coco, = ax.plot(mgrid, coco_hellwing16(mgrid), color="0.58", lw=1.3, ls="--", label="COCO/H16")
 
-    errors = pd.read_csv(LOCAL_PUBLIC_POINTS.with_name("same_trackid_bootstrap.csv"))
+    error_rows = _read_csv_rows(LOCAL_PUBLIC_POINTS.with_name("same_trackid_bootstrap.csv"))
     handles = []
-    base = points[points["model"] == "PL"][["mass_bin", "left_msun", "right_msun", "zhalf"]]
+    pl_by_bin = {
+        int(float(r["mass_bin"])): r
+        for r in point_rows
+        if r["model"] == "PL"
+    }
     for model, info in MODELS.items():
-        sub = points[points["model"] == model].sort_values("M0_mean_msun")
-        model_errors = errors.loc[errors["model"] == model].set_index("mass_bin", verify_integrity=True)
-        matched = model_errors.loc[sub["mass_bin"]]
-        if (not np.allclose(sub["zhalf"], matched["mean_zhalf"], rtol=1e-10, atol=0)
-                or not np.array_equal(sub["n_halos"], matched["n_halos"])):
+        sub = sorted(
+            (r for r in point_rows if r["model"] == model),
+            key=lambda r: float(r["M0_mean_msun"]),
+        )
+        model_errors = {
+            int(float(r["mass_bin"])): r
+            for r in error_rows
+            if r["model"] == model
+        }
+        if len(model_errors) != sum(1 for r in error_rows if r["model"] == model):
+            raise ValueError(f"{model}: duplicate mass_bin in bootstrap table")
+        mass_bins = [int(float(r["mass_bin"])) for r in sub]
+        m0_mean = np.array([float(r["M0_mean_msun"]) for r in sub], dtype=float)
+        zhalf = np.array([float(r["zhalf"]) for r in sub], dtype=float)
+        q16 = np.array([float(r["zhalf_q16"]) for r in sub], dtype=float)
+        q84 = np.array([float(r["zhalf_q84"]) for r in sub], dtype=float)
+        n_halos = np.array([int(float(r["n_halos"])) for r in sub], dtype=int)
+        matched_mean = np.array([float(model_errors[b]["mean_zhalf"]) for b in mass_bins], dtype=float)
+        matched_nh = np.array([int(float(model_errors[b]["n_halos"])) for b in mass_bins], dtype=int)
+        matched_se = np.array([float(model_errors[b]["mean_se"]) for b in mass_bins], dtype=float)
+        if not np.allclose(zhalf, matched_mean, rtol=1e-10, atol=0) or not np.array_equal(n_halos, matched_nh):
             raise ValueError(f"{model}: bootstrap sample does not match the plotted means")
-        ax.fill_between(sub["M0_mean_msun"].to_numpy(), sub["zhalf_q16"].to_numpy(),
-                        sub["zhalf_q84"].to_numpy(), facecolor=info["color"],
+        ax.fill_between(m0_mean, q16, q84, facecolor=info["color"],
                         alpha=0.14, edgecolor="none", zorder=0.8)
         handle = sparse_errorbar(
             ax,
-            sub["M0_mean_msun"],
-            sub["zhalf"],
-            yerr=matched["mean_se"].to_numpy(),
+            m0_mean,
+            zhalf,
+            yerr=matched_se,
             show_caps=True,
             capsize=1.25,
             fmt=info["marker"] + "-",
@@ -326,20 +366,29 @@ def plot(points: pd.DataFrame, output_path: Path = OUT_FIG) -> None:
         )
         handles.append(handle)
         if model != "PL":
-            common = sub.merge(base, on="mass_bin", suffixes=("", "_pl"), validate="one_to_one")
-            for edge in ("left_msun", "right_msun"):
-                if not np.allclose(common[edge], common[f"{edge}_pl"], rtol=1e-12, atol=0):
-                    raise ValueError(f"{model} and PL have different half-mass bin edges")
-            common = common[np.isfinite(common["zhalf"]) &
-                            np.isfinite(common["zhalf_pl"]) & (common["zhalf_pl"] > 0)]
-            bin_centres = np.sqrt(common["left_msun"] * common["right_msun"])
-            matched = model_errors.loc[common["mass_bin"]]
-            ratio = common["zhalf"] / common["zhalf_pl"]
-            if not np.allclose(ratio, matched["ratio"], rtol=1e-10, atol=0):
+            common = []
+            for r in sub:
+                b = int(float(r["mass_bin"]))
+                if b not in pl_by_bin:
+                    continue
+                pr = pl_by_bin[b]
+                for edge in ("left_msun", "right_msun"):
+                    if not np.isclose(float(r[edge]), float(pr[edge]), rtol=1e-12, atol=0):
+                        raise ValueError(f"{model} and PL have different half-mass bin edges")
+                z_bt = float(r["zhalf"])
+                z_pl = float(pr["zhalf"])
+                if np.isfinite(z_bt) and np.isfinite(z_pl) and z_pl > 0:
+                    common.append((b, float(r["left_msun"]), float(r["right_msun"]), z_bt, z_pl))
+            cbins = [c[0] for c in common]
+            bin_centres = np.array([np.sqrt(c[1] * c[2]) for c in common], dtype=float)
+            ratio = np.array([c[3] / c[4] for c in common], dtype=float)
+            matched_ratio = np.array([float(model_errors[b]["ratio"]) for b in cbins], dtype=float)
+            matched_rse = np.array([float(model_errors[b]["ratio_se"]) for b in cbins], dtype=float)
+            if not np.allclose(ratio, matched_ratio, rtol=1e-10, atol=0):
                 raise ValueError(f"{model}: bootstrap measurements do not match the plotted ratios")
-            ratio_ax.errorbar(bin_centres, ratio, yerr=matched["ratio_se"],
+            ratio_ax.errorbar(bin_centres, ratio, yerr=matched_rse,
                               fmt=info["marker"] + "-", color=info["color"], lw=1.1,
-                              ms=3.0, mfc="white", mew=0.75, markevery=2,
+                              ms=2.8, mfc="white", mew=0.75,
                               elinewidth=0.55, capsize=1.25, label=info["label"])
 
     ax.set(xscale="log", xlim=(9.0e7, 1.2e12), ylabel=r"$z_{1/2}$")
@@ -350,20 +399,28 @@ def plot(points: pd.DataFrame, output_path: Path = OUT_FIG) -> None:
     for axis in (ax, ratio_ax):
         format_axes(axis, grid=True)
         axis.set_axisbelow(True)
+    mark_pivot_masses(ax, annotate=True, label_y=0.92, fontsize=7.8)
+    mark_pivot_masses(ratio_ax, annotate=False)
     ax.legend(handles=handles + [bk09, coco], loc="upper right", fontsize=7.2,
               labelspacing=0.25, handletextpad=0.45)
     save_publication_figure(fig, output_path)
 
 
+def plot(points: "pd.DataFrame", output_path: Path = OUT_FIG) -> None:
+    plot_from_rows(points.to_dict(orient="records"), output_path)
+
+
 def main() -> None:
     if LOCAL_PUBLIC_POINTS.exists() and os.environ.get("HALFMASS_USE_CATALOG", "0") != "1":
-        points = pd.read_csv(LOCAL_PUBLIC_POINTS)
-        summary = summarize(points)
-        summary.to_csv(LOCAL_PUBLIC_SUMMARY, index=False)
-        plot(points, PORTABLE_OUTPUT_PATH)
+        point_rows = _read_csv_rows(LOCAL_PUBLIC_POINTS)
+        summary_rows = summarize_rows(point_rows)
+        with LOCAL_PUBLIC_SUMMARY.open("w", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, fieldnames=list(summary_rows[0].keys()))
+            writer.writeheader()
+            writer.writerows(summary_rows)
+        plot_from_rows(point_rows, PORTABLE_OUTPUT_PATH)
         print(PORTABLE_OUTPUT_PATH)
         print(LOCAL_PUBLIC_SUMMARY)
-        print(summary.to_string(index=False))
         return
 
     if not all(info["dir"].exists() for info in MODELS.values()):

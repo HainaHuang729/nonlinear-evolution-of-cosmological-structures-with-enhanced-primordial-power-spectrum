@@ -35,7 +35,6 @@ FIGURE_NAMES = [
     "fof-hmf-resolution-volume.png",
     "concentration-qc-i21-relaxed-fit-relaxation.png",
     "concentration-qc-l16-relaxation.png",
-    "halo-bias-fof-st99.pdf",
 ]
 
 
@@ -70,14 +69,15 @@ def resolve_projection_dir(cli_dir: Path | None) -> Path:
         candidates.append(Path(env_dir).expanduser().resolve())
     candidates.append(ARTICLE_ROOT / "public_data" / "figure_data" / "projection")
     if len(ARTICLE_ROOT.parents) >= 2:
-        candidates.append(
-            ARTICLE_ROOT.parents[1]
-            / "zenodo-release-20261030"
-            / "complete-v1.1.0"
-            / "public_data"
-            / "figure_data"
-            / "projection"
-        )
+        for release_tag in ("complete-v1.2.0", "complete-v1.1.0"):
+            candidates.append(
+                ARTICLE_ROOT.parents[1]
+                / "zenodo-release-20261030"
+                / release_tag
+                / "public_data"
+                / "figure_data"
+                / "projection"
+            )
     for candidate in candidates:
         if (candidate / "projection-clean.png").exists() and (
             candidate / "projection-panel-metadata.json"
@@ -231,7 +231,7 @@ def main() -> None:
     run_script("4/11 M200c HMF", "plot_bocquet16_m200c_hmf.py", env)
 
     run_script(
-        "5/11 halo bias (SOAP+FOF split)",
+        "5/11 halo bias (distinct-SO M200m)",
         "plot_halo_bias.py",
         env,
         "--split",

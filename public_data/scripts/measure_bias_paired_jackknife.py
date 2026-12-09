@@ -34,8 +34,8 @@ MODELS = {
     (25, "BT"): ("bluetilted/kp_1_ms_1.5_25_1024", "kp_1_ms_1.5_25_1024"),
     (25, "BT10"): ("bluetilted/kp_10_ms_1.5_25_1024", "kp_10_ms_1.5_25_1024"),
     (256, "PL"): ("PL/PL_256_1024", "PL_1024"),
-    (256, "BT"): ("bluetilted/kp_1_ms_1.5_256_1024", "kp_1_ms_1.5_256_1024"),
-    (256, "BT10"): ("bluetilted/kp_10_ms_1.5_256_1024", "kp_10_ms_1.5_256_1024"),
+    (256, "BT"): ("bluetilted/kp_1_ms_1.5_256_1024", "kp_1_ms_1.5_256"),
+    (256, "BT10"): ("bluetilted/kp_10_ms_1.5_256_1024", "kp_10_ms_1.5_256"),
 }
 GRID = 256
 MPC_IN_CM = 3.0856775814913673e24
@@ -91,10 +91,10 @@ def select_modes(
 
 
 def jackknife_std(replicates: np.ndarray) -> float:
-    """Standard delete-one jackknife standard deviation from N replicate estimates."""
+    """Standard delete-one jackknife standard deviation from N finite replicate estimates."""
     vals = np.asarray(replicates, dtype=np.float64)
     n = vals.size
-    if n < 2:
+    if n < 2 or not np.all(np.isfinite(vals)):
         return float("nan")
     return float(np.sqrt((n - 1.0) / n * np.sum((vals - vals.mean()) ** 2)))
 
@@ -105,6 +105,8 @@ def jackknife_cov(rep_a: np.ndarray, rep_b: np.ndarray) -> float:
     b = np.asarray(rep_b, dtype=np.float64)
     if a.size != b.size or a.size < 2:
         return float("nan")
+    if not (np.all(np.isfinite(a)) and np.all(np.isfinite(b))):
+        return float("nan")
     n = a.size
     return float((n - 1.0) / n * np.sum((a - a.mean()) * (b - b.mean())))
 
@@ -112,12 +114,28 @@ def jackknife_cov(rep_a: np.ndarray, rep_b: np.ndarray) -> float:
 def _group_assignments(k_vals: np.ndarray, n_groups: int) -> tuple[np.ndarray, int]:
     """Partition selected modes into contiguous sorted-k shells for grouped jackknife."""
     n_modes = k_vals.size
-    g_eff = max(2, min(int(n_groups), n_modes))
+    if n_modes < 2:
+        raise ValueError(f"At least 2 Fourier modes are required for jackknife grouping (got {n_modes})")
+    if int(n_groups) < 2:
+        raise ValueError(f"n_groups must be >= 2 for jackknife grouping (got {n_groups})")
+    g_eff = min(int(n_groups), n_modes)
     order = np.argsort(k_vals, kind="mergesort")
     groups = np.empty(n_modes, dtype=np.int32)
     for gid, chunk in enumerate(np.array_split(order, g_eff)):
+        if chunk.size == 0:
+            raise ValueError("Empty k-shell group encountered during jackknife partitioning")
         groups[chunk] = gid
     return groups, g_eff
+
+
+def _safe_divide_replicates(num: np.ndarray, den: np.ndarray) -> np.ndarray:
+    """Divide replicate numerators by denominators, returning NaN where denominator <= 0 or non-finite."""
+    num_arr = np.asarray(num, dtype=np.float64)
+    den_arr = np.asarray(den, dtype=np.float64)
+    valid = np.isfinite(num_arr) & np.isfinite(den_arr) & (den_arr > 0.0)
+    out = np.full(num_arr.shape, np.nan, dtype=np.float64)
+    np.divide(num_arr, den_arr, out=out, where=valid)
+    return out
 
 
 def _window_replicates(
@@ -127,17 +145,29 @@ def _window_replicates(
     n_shells: int,
 ) -> tuple[float, np.ndarray, np.ndarray]:
     """Return full bias, leave-one-mode-out replicates, and grouped k-shell replicates."""
+    mm = np.asarray(mm, dtype=np.float64)
+    hm = np.asarray(hm, dtype=np.float64)
+    k_vals = np.asarray(k_vals, dtype=np.float64)
+    if mm.size != hm.size or mm.size != k_vals.size:
+        raise ValueError("mm, hm, and k_vals must have identical lengths")
+    if mm.size < 2:
+        raise ValueError(f"At least 2 Fourier modes are required in wavenumber window (got {mm.size})")
+    if not (np.all(np.isfinite(mm)) and np.all(np.isfinite(hm)) and np.all(np.isfinite(k_vals))):
+        raise ValueError("Non-finite Fourier mode power or wavenumber in window")
+    if np.any(mm < 0.0):
+        raise ValueError("Negative matter auto-power encountered")
+
     tot_mm = float(mm.sum())
     tot_hm = float(hm.sum())
-    if tot_mm <= 0.0:
+    if not np.isfinite(tot_mm) or tot_mm <= 0.0:
         raise ValueError("Zero total matter power in wavenumber window")
     bias = tot_hm / tot_mm
-    mode_reps = (tot_hm - hm) / (tot_mm - mm)
+    mode_reps = _safe_divide_replicates(tot_hm - hm, tot_mm - mm)
 
     groups, g_eff = _group_assignments(k_vals, n_shells)
     shell_mm = np.bincount(groups, weights=mm, minlength=g_eff)
     shell_hm = np.bincount(groups, weights=hm, minlength=g_eff)
-    shell_reps = (tot_hm - shell_hm) / (tot_mm - shell_mm)
+    shell_reps = _safe_divide_replicates(tot_hm - shell_hm, tot_mm - shell_mm)
     return bias, mode_reps, shell_reps
 
 
@@ -188,6 +218,8 @@ def compute_single_window_stats(
 ) -> tuple[dict[str, float], dict[str, np.ndarray]]:
     """Compute single-run bias and mode / shell / octant jackknife errors."""
     km = k_vals[select]
+    if km.size < 2:
+        raise ValueError(f"Wavenumber window requires at least 2 modes (got {km.size})")
     m_sel = matter_k[select]
     h_sel = halo_k[select]
     mm = np.abs(m_sel) ** 2
@@ -197,11 +229,21 @@ def compute_single_window_stats(
     if mm_oct is not None and hm_oct is not None:
         oct_mm = mm_oct[:, select].sum(axis=1)
         oct_hm = hm_oct[:, select].sum(axis=1)
-        oct_reps = oct_hm / oct_mm
+        oct_reps = _safe_divide_replicates(oct_hm, oct_mm)
         oct_err = jackknife_std(oct_reps)
+        n_invalid_oct = int(np.count_nonzero(~np.isfinite(oct_reps)))
     else:
         oct_reps = np.array([], dtype=np.float64)
         oct_err = float("nan")
+        n_invalid_oct = 0
+
+    n_invalid_mode = int(np.count_nonzero(~np.isfinite(mode_reps)))
+    n_invalid_shell = int(np.count_nonzero(~np.isfinite(shell_reps)))
+    jk_status = (
+        "ok"
+        if (n_invalid_mode == 0 and n_invalid_shell == 0 and n_invalid_oct == 0)
+        else "invalid_replicates"
+    )
 
     power = float(mm.mean()) * volume / (grid**6)
     stats = {
@@ -211,6 +253,10 @@ def compute_single_window_stats(
         "bias_err_octant_jk": oct_err,
         "N_modes": int(km.size),
         "N_shells": int(shell_reps.size),
+        "n_invalid_mode_reps": n_invalid_mode,
+        "n_invalid_shell_reps": n_invalid_shell,
+        "n_invalid_octant_reps": n_invalid_oct,
+        "jk_status": jk_status,
         "k_min": float(km.min()),
         "k_max": float(km.max()),
         "k_eff": float(np.average(km, weights=mm)),
@@ -218,6 +264,15 @@ def compute_single_window_stats(
     }
     reps = {"mode": mode_reps, "shell": shell_reps, "octant": oct_reps}
     return stats, reps
+
+
+def _safe_ratio_replicates(num_reps: np.ndarray, den_reps: np.ndarray) -> np.ndarray:
+    num_arr = np.asarray(num_reps, dtype=np.float64)
+    den_arr = np.asarray(den_reps, dtype=np.float64)
+    valid = np.isfinite(num_arr) & np.isfinite(den_arr) & (den_arr != 0.0)
+    out = np.full(num_arr.shape, np.nan, dtype=np.float64)
+    np.divide(num_arr, den_arr, out=out, where=valid)
+    return out
 
 
 def compute_paired_ratio_stats(
@@ -229,24 +284,44 @@ def compute_paired_ratio_stats(
     """Compute b_BT / b_PL with paired-mode, paired-shell, paired-octant, and uncorrelated errors."""
     b_pl = pl_stats["bias"]
     b_bt = bt_stats["bias"]
-    ratio = b_bt / b_pl
+    valid_base = np.isfinite(b_pl) and np.isfinite(b_bt) and (b_pl != 0.0)
+    ratio = (b_bt / b_pl) if valid_base else float("nan")
 
-    mode_ratio_reps = bt_reps["mode"] / pl_reps["mode"]
-    shell_ratio_reps = bt_reps["shell"] / pl_reps["shell"]
+    mode_ratio_reps = _safe_ratio_replicates(bt_reps["mode"], pl_reps["mode"])
+    shell_ratio_reps = _safe_ratio_replicates(bt_reps["shell"], pl_reps["shell"])
 
     sig_pl = pl_stats["bias_err_mode_jk"]
     sig_bt = bt_stats["bias_err_mode_jk"]
-    uncorr_err = ratio * float(np.sqrt((sig_bt / b_bt) ** 2 + (sig_pl / b_pl) ** 2))
+    if (
+        valid_base
+        and b_bt != 0.0
+        and np.isfinite(sig_pl)
+        and np.isfinite(sig_bt)
+    ):
+        uncorr_err = abs(ratio) * float(np.sqrt((sig_bt / b_bt) ** 2 + (sig_pl / b_pl) ** 2))
+    else:
+        uncorr_err = float("nan")
     paired_mode_err = jackknife_std(mode_ratio_reps)
     paired_shell_err = jackknife_std(shell_ratio_reps)
 
     cov_mode = jackknife_cov(bt_reps["mode"], pl_reps["mode"])
-    corr_mode = cov_mode / (sig_bt * sig_pl) if sig_bt > 0 and sig_pl > 0 else float("nan")
+    corr_mode = (
+        cov_mode / (sig_bt * sig_pl)
+        if (np.isfinite(cov_mode) and np.isfinite(sig_bt) and np.isfinite(sig_pl) and sig_bt > 0 and sig_pl > 0)
+        else float("nan")
+    )
 
     if bt_reps["octant"].size == 8 and pl_reps["octant"].size == 8:
-        paired_octant_err = jackknife_std(bt_reps["octant"] / pl_reps["octant"])
+        oct_ratio_reps = _safe_ratio_replicates(bt_reps["octant"], pl_reps["octant"])
+        paired_octant_err = jackknife_std(oct_ratio_reps)
     else:
         paired_octant_err = float("nan")
+
+    paired_status = (
+        "ok"
+        if (np.isfinite(ratio) and np.isfinite(paired_mode_err) and np.isfinite(paired_shell_err))
+        else "invalid_replicates"
+    )
 
     return {
         "ratio_bt_over_pl": ratio,
@@ -255,7 +330,12 @@ def compute_paired_ratio_stats(
         "ratio_err_paired_octant": paired_octant_err,
         "ratio_err_uncorr": uncorr_err,
         "mode_replicate_corr": corr_mode,
-        "error_reduction_factor": paired_mode_err / uncorr_err if uncorr_err > 0 else float("nan"),
+        "error_reduction_factor": (
+            paired_mode_err / uncorr_err
+            if (np.isfinite(paired_mode_err) and np.isfinite(uncorr_err) and uncorr_err > 0)
+            else float("nan")
+        ),
+        "paired_status": paired_status,
     }
 
 

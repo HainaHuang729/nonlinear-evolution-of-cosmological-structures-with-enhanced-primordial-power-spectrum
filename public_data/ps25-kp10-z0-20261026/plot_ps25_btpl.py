@@ -34,8 +34,24 @@ for row in csv.DictReader((DATA/'ratios.csv').open()):
     rat[row['model'],round(float(row['redshift']),3)].append((float(row['k_hMpc']),float(row['BT_over_PL'])))
 models=['pl','kp1','kp10']; markers=['o','^','s']
 labels=['PL',r'BT $k_p=1$',r'BT $k_p=10$']
-limits=[(.97,1.28),(.97,1.60),(.97,2.12),(.9,5.5)]
-ticks=[[1,1.1,1.2],[1,1.2,1.4,1.6],[1,1.5,2],[1,2,3,4,5]]
+limits=[(.97,1.50),(.97,2.05),(.97,2.65),(.90,6.20)]
+ticks=[[1,1.2,1.5],[1,1.3,1.6,1.9],[1,1.5,2,2.5],[1,2,4,6]]
+
+
+def log_spaced_markevery(k_values, count=14, offset=0):
+    """Select visually uniform marker indices along a logarithmic wavenumber axis."""
+    n = len(k_values)
+    if n <= count:
+        return slice(None)
+    log_k = np.log10(k_values)
+    edges = np.linspace(log_k[0], log_k[-1], count + 1)
+    idx = []
+    for c_i in range(count):
+        lo, hi = edges[c_i], edges[c_i + 1]
+        sub = lo + ((offset % 3) + 0.5) / 3.0 * (hi - lo)
+        idx.append(int(np.argmin(np.abs(log_k - sub))))
+    return sorted(set(idx))
+
 
 colors=[MODEL_COLORS[name] for name in ['PL','BT1','BT10']]
 fig=plt.figure(figsize=(7.8,6.45))
@@ -43,13 +59,13 @@ outer=fig.add_gridspec(2,2,left=.108,right=.982,bottom=.083,top=.925,
                       hspace=.15,wspace=.32)
 pairs=[]
 for i,z in enumerate(zs):
-    sub=outer[i//2,i%2].subgridspec(2,1,height_ratios=[2.7,1],hspace=.045)
+    sub=outer[i//2,i%2].subgridspec(2,1,height_ratios=[2.5,1.15],hspace=.045)
     p=fig.add_subplot(sub[0], sharex=pairs[0][0] if pairs else None)
     r=fig.add_subplot(sub[1],sharex=p)
     pairs.append((p,r))
     for ax in (p,r):
-        ax.set_xscale('log');ax.set_xlim(2.4,33.5)
-        ax.xaxis.set_major_locator(FixedLocator([3,5,10,20,30]))
+        ax.set_xscale('log');ax.set_xlim(2.4,68.0)
+        ax.xaxis.set_major_locator(FixedLocator([3,5,10,20,40,60]))
         ax.xaxis.set_major_formatter(FuncFormatter(lambda v,_:f'{v:g}'))
         ax.xaxis.set_minor_formatter(NullFormatter())
         format_axes(ax, grid=True)
@@ -58,28 +74,36 @@ for i,z in enumerate(zs):
     for j,m in enumerate(models):
         xy=np.array(sorted(spec[m,round(z,3)]))
         p.plot(xy[:,0],xy[:,1],color=colors[j],
-               ls=['-','-','--'][j],marker=markers[j],markevery=(j*2,11),
+               ls=['-','-','--'][j],marker=markers[j],
+               markevery=log_spaced_markevery(xy[:,0], count=14, offset=j),
                mfc='white',mew=.8,zorder=3-j*.1)
         if m!='pl':
             xy=np.array(sorted(rat[m,round(z,3)]))
             ratio_y = 100.0 * (xy[:,1] - 1.0) if args.ratio_scale == 'symlog-difference' else xy[:,1]
             r.plot(xy[:,0],ratio_y,color=colors[j],
                    ls='-' if j==1 else '--',marker=markers[j],
-                   markevery=(j*2,12),mfc='white',mew=.8)
+                   markevery=log_spaced_markevery(xy[:,0], count=14, offset=j),
+                   mfc='white',mew=.8)
     allp=[v for m in models for k,v in spec[m,round(z,3)]]
     p.set_ylim(min(allp)/1.3,max(allp)*1.55)
     panel_label(p, rf'$z={format_redshift(z)}$', loc=(.94,.90),
                 ha='right', fontsize=plt.rcParams['axes.titlesize'])
     p.tick_params(labelbottom=False)
     if args.ratio_scale == 'symlog-difference':
-        r.set_yscale('symlog', linthresh=1.0, linscale=0.8)
+        r.set_yscale('symlog', linthresh=1.0, linscale=0.65)
         r.set_ylim(100.0*(limits[i][0]-1.0), 100.0*(limits[i][1]-1.0))
         # Add headroom in display coordinates so all symlog panels gain equal space.
         transform = r.yaxis.get_transform()
         lower, upper = transform.transform(r.get_ylim())
         padded_upper = transform.inverted().transform(upper + 0.12 * (upper - lower))
         r.set_ylim(top=float(padded_upper))
-        r.yaxis.set_major_locator(FixedLocator([-10,-1,0,1,10,100]))
+        y_lo_t, y_hi_t = transform.transform(r.get_ylim())
+        span_t = y_hi_t - y_lo_t
+        visible_ticks = [
+            v for v in (-10, -1, 0, 1, 10, 100, 500)
+            if (y_lo_t + 0.03 * span_t) <= float(transform.transform(v)) <= (y_hi_t - 0.04 * span_t)
+        ]
+        r.yaxis.set_major_locator(FixedLocator(visible_ticks))
         r.yaxis.set_minor_locator(FixedLocator([]))
     else:
         r.set_yscale(args.ratio_scale)

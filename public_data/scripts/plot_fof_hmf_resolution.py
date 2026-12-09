@@ -350,12 +350,19 @@ def mark_particle_thresholds(ax, results, snap):
 
 def make_figure(results):
     import matplotlib.pyplot as plt
+    from matplotlib.lines import Line2D
     from matplotlib.ticker import FixedLocator, LogFormatterMathtext, LogLocator, NullFormatter
 
     if str(SCRIPT_DIR) not in sys.path:
         sys.path.insert(0, str(SCRIPT_DIR))
 
-    from cosmology_plot_style import apply_journal_style, format_axes, format_redshift
+    from cosmology_plot_style import (
+        apply_journal_style,
+        format_axes,
+        format_redshift,
+        poisson_asym_errors,
+        poisson_ratio_asym_errors,
+    )
 
     apply_journal_style(base_fontsize=8.4)
     fig, axes = plt.subplots(
@@ -375,10 +382,11 @@ def make_figure(results):
             data = results[snap][run_name]
             mass = 10.0 ** data["logm_centers"]
             valid = data["counts"] > 0
+            err_lo, err_hi = poisson_asym_errors(data["hmf"][valid], counts=data["counts"][valid])
             ax_hmf.errorbar(
                 mass[valid],
                 data["hmf"][valid],
-                yerr=data["hmf_err"][valid],
+                yerr=np.vstack((err_lo, err_hi)),
                 fmt=config["marker"],
                 color=config["color"],
                 markerfacecolor="white",
@@ -393,11 +401,18 @@ def make_figure(results):
 
             if run_name == "PL-25-1024":
                 continue
-            bin_mass, ratio, ratio_err, ratio_valid = ratio_to_fiducial(results, snap, run_name, RATIO_MIN_COUNT)
+            reference = results[snap]["PL-25-1024"]
+            bin_mass, ratio, _ratio_err, ratio_valid = ratio_to_fiducial(results, snap, run_name, RATIO_MIN_COUNT)
+            _, r_lo, r_hi = poisson_ratio_asym_errors(
+                data["hmf"][ratio_valid],
+                reference["hmf"][ratio_valid],
+                counts1=data["counts"][ratio_valid],
+                counts2=reference["counts"][ratio_valid],
+            )
             ax_ratio.errorbar(
                 bin_mass[ratio_valid],
                 ratio[ratio_valid],
-                yerr=ratio_err[ratio_valid],
+                yerr=np.vstack((r_lo, r_hi)),
                 fmt=config["marker"],
                 color=config["color"],
                 markerfacecolor="white",
@@ -422,15 +437,15 @@ def make_figure(results):
         ax_ratio.set_xscale("log")
         ax_ratio.axhline(1.0, color="0.25", linewidth=0.8)
         ax_ratio.axhspan(0.9, 1.1, color="0.8", alpha=0.24, lw=0)
-        ax_ratio.set_ylim(0.55, 1.35)
+        ax_ratio.set_ylim(0.45, 1.56)
         ax_ratio.set_xlim(5.0e7, 3.0e14)
 
         ax_hmf.text(
-            0.04,
-            0.92,
+            0.96,
+            0.93,
             rf"$z={format_redshift(redshift, 2)}$",
             transform=ax_hmf.transAxes,
-            ha="left",
+            ha="right",
             va="top",
             fontsize=9.2,
             bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.78, "pad": 1.4},
@@ -438,7 +453,7 @@ def make_figure(results):
 
         if column == 0:
             ax_hmf.set_ylabel(r"$dn/d\log_{10}M_{\rm FOF}\,[{\rm Mpc}^{-3}]$")
-            ax_ratio.set_ylabel(r"ratio")
+            ax_ratio.set_ylabel(r"$f/f_{\rm fid}$")
         else:
             ax_hmf.tick_params(labelleft=False)
             ax_ratio.tick_params(labelleft=False)
@@ -446,7 +461,10 @@ def make_figure(results):
         ax_ratio.set_xlabel(r"$M_{\rm FOF}\,[M_\odot]$")
         ax_hmf.tick_params(labelbottom=False)
 
-    axes[0, 0].legend(loc="lower left", fontsize=7.0, handlelength=1.2)
+    handles, labels = axes[0, 0].get_legend_handles_labels()
+    handles.append(Line2D([], [], color="0.35", linestyle=":", linewidth=0.95))
+    labels.append("50-particle mass")
+    axes[0, 0].legend(handles, labels, loc="lower left", fontsize=7.0, handlelength=1.2)
     fig.savefig(OUTPUT_FIGURE)
     plt.close(fig)
     return OUTPUT_FIGURE

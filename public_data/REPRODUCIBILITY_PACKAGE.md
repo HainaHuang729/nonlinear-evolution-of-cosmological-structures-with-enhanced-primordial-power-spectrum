@@ -1,15 +1,16 @@
 # Article Figure Reproducibility Package (v1.2.0)
 
-The complete v1.2.0 package supersedes v1.1.0 on
-[Zenodo](https://doi.org/10.5281/zenodo.23788725) (`nonlinear-complete-v1.2.0.tar.gz`,
+The complete v1.2.0 package on
+[Zenodo v1.2.0](https://doi.org/10.5281/zenodo.24455135) supersedes v1.1.0
+([Zenodo v1.1.0](https://doi.org/10.5281/zenodo.23788725)) (`nonlinear-complete-v1.2.0.tar.gz`,
 with a SHA-256 sidecar and validation report).
 It includes all nine compact catalogs, clean projection inputs, most-bound radial-profile
-caches (`cache_mb/`), relaxation-split concentration tables, 256-box ${\rm BT}_{k_p=10}$
-SOAP bias measurements, and the project Colossus source. The smaller GitHub checkout does not
+caches (`cache_mb/`), relaxation-split concentration tables, 25- and 256-box distinct-SO $M_{200m}$
+halo-bias measurements, and the project Colossus source. The smaller GitHub checkout does not
 include the 25 MB `projection-clean.png` binary asset or the compact HDF5 catalogs.
 
 Catalog checksums and comparisons with the current article tables pass. All
-14 figures were regenerated from an isolated package directory. The archive
+13 figures were regenerated from an isolated package directory. The archive
 contains original manuscript images and verification outputs, validation logs,
 and exact tested dependency versions under `verification/`. Small image-bound
 and font-rendering differences can occur across environments. The package
@@ -29,7 +30,7 @@ python -m pip install -r requirements.txt
 python public_data/scripts/reproduce_all_figures.py --overwrite
 ```
 
-The second command writes all 14 active figure files (12 PNGs + 2 PDFs) to
+The second command writes all 13 active figure files (12 PNGs + 1 PDF) to
 `reproduced_figures/` and writes `figure_manifest_sha256.csv` with image dimensions,
 byte sizes, and SHA-256 checksums. Use `--overwrite` to replace a previous run.
 
@@ -44,7 +45,7 @@ The one-command driver uses only the current portable plotting scripts.
   ratios, and the simulation-only plotting script.
 - `public_data/figure_data/projection/projection-clean.png`: the unlabeled 3 by
   3 projected-density mosaic used to regenerate `projection.png`.
-- `public_data/figure_data/halo_density_radial/cache/`: compact bootstrap
+- `public_data/figure_data/halo_density_radial/cache_mb/`: compact most-bound bootstrap
   profile caches used to regenerate the direct radial-density figure.
 - `halo_catalog/`: nine compressed HDF5 files containing the individual halo
   inputs used for the main FOF, M200c, concentration, assembly-history, and

@@ -11,7 +11,16 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.ticker import FixedLocator, FuncFormatter, LogFormatterMathtext, LogLocator, NullFormatter
 
-from cosmology_plot_style import MODEL_COLORS, apply_journal_style, format_axes, format_redshift, panel_label, sparse_errorbar
+from cosmology_plot_style import (
+    MODEL_COLORS,
+    apply_journal_style,
+    format_axes,
+    format_redshift,
+    mark_pivot_masses,
+    panel_label,
+    poisson_asym_errors,
+    poisson_ratio_asym_errors,
+)
 
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -87,6 +96,8 @@ def read_public_tables():
                 {
                     "redshift": as_float(row.get("redshift")),
                     "log10_M_FOF_Msun": as_float(row.get("log10_M_FOF_Msun")),
+                    "dn_dlog10M": as_float(row.get("dn_dlog10M")),
+                    "poisson_err": as_float(row.get("poisson_err")),
                     "reed07_dndlog10M_interp": as_float(row.get("reed07_dndlog10M_interp")),
                     "sim_over_reed07": as_float(row.get("sim_over_reed07")),
                     "relative_difference": as_float(
@@ -193,13 +204,13 @@ def set_residual_ticks(ax):
     ax.xaxis.set_minor_formatter(NullFormatter())
     ymin, ymax = ax.get_ylim()
     if ymax > 5.0:
-        candidates = np.array([-1.0, -0.1, 0.0, 0.1, 1.0, 10.0, 30.0])
+        candidates = np.array([-1.0, -0.1, 0.0, 0.1, 1.0, 10.0])
     else:
-        candidates = np.array([-1.0, -0.1, 0.0, 0.1, 1.0, 3.0])
+        candidates = np.array([-1.0, -0.1, 0.0, 0.1, 1.0])
     ticks = candidates[(candidates >= ymin) & (candidates <= ymax)]
     ax.yaxis.set_major_locator(FixedLocator(ticks))
     ax.yaxis.set_major_formatter(FuncFormatter(lambda value, _pos: f"{value:g}"))
-    ax.tick_params(axis="y", which="major", labelsize=8.5, pad=1.0)
+    ax.tick_params(axis="y", which="major", labelsize=8.2, pad=1.2)
 
 
 def main():
@@ -212,24 +223,43 @@ def main():
     for idx, snap in enumerate(SNAPS):
         row = idx // n_cols
         pl = points.get((snap, "PL"), [])
+        pl_by_bin = {}
+        for r_row in pl:
+            if not (r_row["dn_dlog10M"] > 0 and r_row["poisson_err"] > 0):
+                continue
+            bidx = int(np.floor((r_row["log10_M_FOF_Msun"] - 8.0) * 6.0 + 1e-6))
+            if bidx in pl_by_bin:
+                raise ValueError(f"Duplicate PL bin_idx={bidx} in snap={snap}")
+            pl_by_bin[bidx] = r_row
+
         for model in ["BTKP1", "BTKP10"]:
             bt = points.get((snap, model), [])
-            n = min(len(pl), len(bt))
-            if n == 0:
+            paired = []
+            seen_bt = set()
+            for r_row in bt:
+                if not (r_row["dn_dlog10M"] > 0 and r_row["poisson_err"] > 0):
+                    continue
+                bidx = int(np.floor((r_row["log10_M_FOF_Msun"] - 8.0) * 6.0 + 1e-6))
+                if bidx in seen_bt:
+                    raise ValueError(f"Duplicate {model} bin_idx={bidx} in snap={snap}")
+                seen_bt.add(bidx)
+                if bidx in pl_by_bin:
+                    paired.append((bidx, r_row, pl_by_bin[bidx]))
+            if not paired:
                 continue
-            pln = pl[:n]
-            btn = bt[:n]
-            pl_dn = values(pln, "dn_dlog10M")
-            bt_dn = values(btn, "dn_dlog10M")
-            valid = (pl_dn > 0) & (bt_dn > 0)
-            ratio = bt_dn[valid] / pl_dn[valid]
-            err = ratio * np.sqrt(
-                (values(btn, "poisson_err")[valid] / bt_dn[valid]) ** 2
-                + (values(pln, "poisson_err")[valid] / pl_dn[valid]) ** 2
+            paired.sort(key=lambda item: item[0])
+            bt_dn = np.asarray([item[1]["dn_dlog10M"] for item in paired], dtype=float)
+            bt_err = np.asarray([item[1]["poisson_err"] for item in paired], dtype=float)
+            bt_logm = np.asarray([item[1]["log10_M_FOF_Msun"] for item in paired], dtype=float)
+            pl_dn = np.asarray([item[2]["dn_dlog10M"] for item in paired], dtype=float)
+            pl_err = np.asarray([item[2]["poisson_err"] for item in paired], dtype=float)
+            pl_logm = np.asarray([item[2]["log10_M_FOF_Msun"] for item in paired], dtype=float)
+            ratio, err_lo, err_hi = poisson_ratio_asym_errors(
+                bt_dn, pl_dn, err1=bt_err, err2=pl_err
             )
-            mass = 10 ** (0.5 * (values(btn, "log10_M_FOF_Msun")[valid] + values(pln, "log10_M_FOF_Msun")[valid]))
-            bt_pl_cache[(snap, model)] = (mass, ratio, err)
-            bt_pl_values_by_row[row].extend(np.concatenate([ratio, ratio - err, ratio + err]))
+            mass = 10 ** (0.5 * (bt_logm + pl_logm))
+            bt_pl_cache[(snap, model)] = (mass, ratio, err_lo, err_hi)
+            bt_pl_values_by_row[row].extend(np.concatenate([ratio, ratio - err_lo, ratio + err_hi]))
     bt_pl_ylims = {
         row: ratio_ylim(row_values, expand_large_range=(row > 0))
         for row, row_values in bt_pl_values_by_row.items()
@@ -242,9 +272,14 @@ def main():
             if not model_rows:
                 continue
             residual = values(model_rows, "relative_difference")
-            error = values(model_rows, "ratio_err")
+            dn_r = values(model_rows, "dn_dlog10M")
+            perr_r = values(model_rows, "poisson_err")
+            reed_r = values(model_rows, "reed07_dndlog10M_interp")
+            err_lo_dn, err_hi_dn = poisson_asym_errors(dn_r, sym_err=perr_r)
+            err_lo = err_lo_dn / reed_r
+            err_hi = err_hi_dn / reed_r
             sim_reed_residuals_by_row[row].extend(
-                np.concatenate([residual, residual - error, residual + error])
+                np.concatenate([residual, residual - err_lo, residual + err_hi])
             )
     sim_reed_residual_ylims = {
         row: residual_ylim(row_values)
@@ -267,38 +302,63 @@ def main():
             r = ratios.get((snap, model), [])
             if r:
                 ax.plot(10 ** values(r, "log10_M_FOF_Msun"), values(r, "reed07_dndlog10M_interp"), style["linestyle"], color=style["color"], lw=1.15)
-                sparse_errorbar(ax_model,
+                dn_r = values(r, "dn_dlog10M")
+                perr_r = values(r, "poisson_err")
+                reed_r = values(r, "reed07_dndlog10M_interp")
+                err_lo_dn, err_hi_dn = poisson_asym_errors(dn_r, sym_err=perr_r)
+                ax_model.errorbar(
                     10 ** values(r, "log10_M_FOF_Msun"),
                     values(r, "relative_difference"),
-                    yerr=values(r, "ratio_err"),
+                    yerr=np.vstack((err_lo_dn / reed_r, err_hi_dn / reed_r)),
                     fmt=style["marker"],
                     color=style["color"],
                     markersize=2.8,
                     capsize=1.2,
+                    alpha=0.90,
                     markerfacecolor="white",
-                    markeredgewidth=0.7,
-                    elinewidth=0.55,
+                    markeredgewidth=0.72,
+                    elinewidth=0.58,
                 )
             if p:
-                sparse_errorbar(ax,
-                    10 ** values(p, "log10_M_FOF_Msun"),
-                    values(p, "dn_dlog10M"),
-                    yerr=values(p, "poisson_err"),
+                dn_p = values(p, "dn_dlog10M")
+                perr_p = values(p, "poisson_err")
+                valid_p = dn_p > 0
+                dn_p = dn_p[valid_p]
+                perr_p = perr_p[valid_p]
+                mass_p = 10 ** values(p, "log10_M_FOF_Msun")[valid_p]
+                err_lo_p, err_hi_p = poisson_asym_errors(dn_p, sym_err=perr_p)
+                ax.errorbar(
+                    mass_p,
+                    dn_p,
+                    yerr=np.vstack((err_lo_p, err_hi_p)),
                     fmt=style["marker"],
                     color=style["color"],
                     markersize=3.0,
-                    capsize=1.3,
+                    capsize=1.25,
+                    alpha=0.90,
                     markerfacecolor="white",
-                    markeredgewidth=0.75,
-                    elinewidth=0.6,
+                    markeredgewidth=0.72,
+                    elinewidth=0.58,
                 )
 
         for model in ["BTKP1", "BTKP10"]:
             if (snap, model) not in bt_pl_cache:
                 continue
-            mass, ratio, err = bt_pl_cache[(snap, model)]
+            mass, ratio, err_lo, err_hi = bt_pl_cache[(snap, model)]
             style = MODELS[model]
-            sparse_errorbar(ax_bt, mass, ratio, yerr=err, fmt=style["marker"], color=style["color"], markersize=2.9, capsize=1.2, markerfacecolor="white", markeredgewidth=0.7, elinewidth=0.55)
+            ax_bt.errorbar(
+                mass,
+                ratio,
+                yerr=np.vstack((err_lo, err_hi)),
+                fmt=style["marker"],
+                color=style["color"],
+                markersize=2.9,
+                capsize=1.2,
+                alpha=0.90,
+                markerfacecolor="white",
+                markeredgewidth=0.72,
+                elinewidth=0.58,
+            )
 
         ax_bt.axhline(1.0, color="0.2", lw=0.7, alpha=0.65)
         ax_bt.axhline(2.0, color="0.5", ls=":", lw=0.6, alpha=0.55)
@@ -306,6 +366,7 @@ def main():
         ax_bt.set(xscale="log", yscale="log", xlim=(HMF_XMIN_MSUN, HMF_XMAX_MSUN))
         format_axes(ax_bt, grid=True)
         mark_resolution(ax_bt)
+        mark_pivot_masses(ax_bt, annotate=False)
         ax_bt.set_ylim(*bt_pl_ylims[row])
         set_log_ticks(ax_bt, ratio=True, ratio_ticks=BT_PL_LABEL_TICKS)
 
@@ -319,11 +380,13 @@ def main():
         ax_model.set_ylim(*sim_reed_residual_ylims[row])
         format_axes(ax_model, grid=True)
         mark_resolution(ax_model)
+        mark_pivot_masses(ax_model, annotate=False)
         set_residual_ticks(ax_model)
 
         ax.set(xscale="log", yscale="log", xlim=(HMF_XMIN_MSUN, HMF_XMAX_MSUN), ylim=(1e-7 if redshift >= 8 else 1e-4, 1e2))
         format_axes(ax, grid=True)
         mark_resolution(ax)
+        mark_pivot_masses(ax, annotate=True, label_y=0.92, fontsize=8.5)
         set_log_ticks(ax)
         panel_label(ax, rf"$z={format_redshift(redshift, 2)}$", loc=(0.95, 0.92), ha="right", fontsize=10.5)
 

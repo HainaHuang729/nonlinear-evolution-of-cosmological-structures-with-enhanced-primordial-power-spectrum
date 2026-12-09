@@ -2,8 +2,9 @@
 
 ## Publication Status
 
-The nine compressed HDF5 files and their manifest are included in the
-[complete v1.1.0 Zenodo release](https://doi.org/10.5281/zenodo.23788725),
+The nine compressed HDF5 files and their manifest are distributed in the
+[complete v1.2.0 Zenodo release](https://doi.org/10.5281/zenodo.24455135) (matching
+those first released in [v1.1.0](https://doi.org/10.5281/zenodo.23788725)),
 under `halo_catalog/`. Their sizes and SHA-256 checksums match the prepared
 2026-07-23 catalog. Validation against the current reduced article tables
 passes; the archive includes the validation log and tested dependency versions.
@@ -71,7 +72,7 @@ particle profiles. Four `M200m` windows are centered on `1e10`, `10^10.5`,
 contains at most 100 deterministically selected halos with at least 20
 particles inside `R200m`. The fields include `track_id`, `is_central`,
 `mass_m200m_msun`, `radius_r200m_mpc`, `particle_count_m200m`, and the
-`SO/200_mean/CentreOfMass` position used to center the particle profiles.
+`SO/200_mean/CentreOfMass` position recorded in the original snapshot selection metadata, whereas the current `halo-density-radial-mb-corrected.png` figure and `cache_mb/` tables center spherical shells on each halo's `HBT-HERONS` most-bound particle.
 
 ## Reproduction And Validation
 

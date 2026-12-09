@@ -1,13 +1,14 @@
 figure_file,present_in_manuscript_dir,size_bytes,notes
-input-power-spectrum.png,True,175205,Input linear matter power spectra.
-projection.png,True,25306016,Projected density-field comparison.
-mass-function.png,True,1069681,FOF halo mass functions and Reed07 relative differences.
-mass-function-m200c-bocquet16.png,True,776104,M200c halo mass functions and B16 relative differences.
-halfmass-redshift-trackid-no-envelope.png,True,287351,Same-TrackId half-mass assembly redshifts.
-mass-assembly-history-correa.png,True,957656,Median FOF mass-assembly histories with halo-to-halo intervals for PL and the kp=1 BT model with Correa EPS comparisons simulation-to-reference ratios and normalized BT/PL ratios.
-halo-density-radial-n100-power.png,True,992159,Direct radial density profiles and BT/PL ratios.
-concentration-qc-i21-fit.png,True,560568,Appendix concentration-mass comparison with the I21 prescription.
-power-spectrum-btpl.png,True,665742,Phase-pair nonlinear matter spectra and BT/PL ratios in the 25 h^-1 Mpc box; no HMcode comparison.
-fof-hmf-resolution-volume.png,True,482999,Appendix FOF mass-function resolution and volume check.
-concentration-qc-d19.png,True,552754,Main-text concentration-mass comparison with the D19 prescription.
-concentration-qc-l16.png,True,581161,Appendix concentration-mass comparison with the L16 prescription.
+input-power-spectrum.png,True,168238,Input linear matter power spectra.
+projection.png,True,25310463,Projected dark matter density mosaic with 5 h^-1 Mpc scale bar.
+mass-function.png,True,1281681,FOF halo mass functions and Reed07 relative differences.
+mass-function-m200c-bocquet16.png,True,841960,M200c halo mass functions and B16 relative differences.
+halo-bias-soap-tinker10.pdf,True,81460,Distinct-SO M200m halo-matter bias across 25 and 256 h^-1 Mpc boxes vs Tinker10.
+halfmass-redshift-trackid-no-envelope.png,True,267585,Same-TrackId half-mass assembly redshifts.
+mass-assembly-history-correa.png,True,829929,Median FOF mass-assembly histories with Planck 2018 Neistein-Dekel EPS ODE (q=3.0) comparisons.
+halo-density-radial-mb-corrected.png,True,1069200,Direct most-bound particle radial density profiles and BT/PL ratios.
+concentration-qc-d19-relaxation.png,True,509451,Main-text full-sample concentration-mass comparison with the D19 prescription.
+power-spectrum-btpl.png,True,822399,Phase-pair interlaced PCS nonlinear matter spectra and BT/PL ratios in the 25 h^-1 Mpc box.
+fof-hmf-resolution-volume.png,True,507574,Appendix FOF mass-function resolution and volume check.
+concentration-qc-i21-relaxed-fit-relaxation.png,True,423180,Appendix relaxed concentration-mass comparison with the I21 prescription.
+concentration-qc-l16-relaxation.png,True,448391,Appendix relaxed concentration-mass comparison with the L16 prescription.

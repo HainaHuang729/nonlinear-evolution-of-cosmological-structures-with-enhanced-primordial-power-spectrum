@@ -66,7 +66,10 @@ from cosmology_plot_style import (  # noqa: E402
     apply_journal_style,
     format_axes,
     format_redshift,
+    mark_pivot_masses,
     panel_label,
+    poisson_asym_errors,
+    poisson_ratio_asym_errors,
     save_publication_figure,
 )
 
@@ -146,6 +149,73 @@ def setup_cosmology():
     )
     cosmo.k_Pk_Nbins = [10, 30, 60, 600, 10]
     return cosmo
+
+
+def _load_tabulated_ps_for_b16():
+    """Load public input linear spectra normalized to SIGMA8 for portable B16 fallback."""
+    ps_csv = ARTICLE_ROOT / "public_data" / "figure_data" / "input_power_spectra" / "input_power_spectra.csv"
+    with ps_csv.open(newline="", encoding="utf-8") as fh:
+        rows = list(csv.DictReader(fh))
+    tabs = {}
+    for ps_key, csv_mod in (("eisenstein98_pl", "PL"), ("eisenstein98_bt", "BT_soft"), ("eisenstein98_bt_soft", "BT_deep")):
+        pts = sorted((float(r["k_hMpc"]), float(r["P_k_Mpc_over_h_cubed"])) for r in rows if r["model"] == csv_mod)
+        k = np.array([p[0] for p in pts], dtype=np.float64)
+        p = np.array([p[1] for p in pts], dtype=np.float64)
+        x8 = 8.0 * k
+        w8 = np.where(x8 < 1e-4, 1.0 - x8**2 / 10.0, 3.0 * (np.sin(x8) - x8 * np.cos(x8)) / x8**3)
+        trapz = np.trapezoid if hasattr(np, "trapezoid") else np.trapz
+        s8_2 = float(trapz(k**3 * p * w8**2 / (2.0 * np.pi**2), np.log(k)))
+        tabs[ps_key] = (k, p * (0.8111**2 / s8_2))
+    return tabs
+
+
+_B16_PS_TABS = None
+
+
+def _flat_lcdm_growth(z):
+    from scipy.integrate import quad
+    om0, ol0 = 0.3153, 0.6847
+    def _u(zz):
+        e = np.sqrt(om0 * (1.0 + zz) ** 3 + ol0)
+        val, _ = quad(lambda zp: (1.0 + zp) / (om0 * (1.0 + zp) ** 3 + ol0) ** 1.5, zz, np.inf, epsrel=1e-10)
+        return e * val
+    return _u(float(z)) / _u(0.0)
+
+
+def _fallback_bocquet16_theory(redshift, ps_model):
+    global _B16_PS_TABS
+    if _B16_PS_TABS is None:
+        _B16_PS_TABS = _load_tabulated_ps_for_b16()
+    k, p = _B16_PS_TABS[ps_model]
+    d_z = _flat_lcdm_growth(redshift)
+    om0, ol0 = 0.3153, 0.6847
+    rho_m0_h2 = 2.77536627e11 * om0
+    m_msun = THEORY_MASS_MSUN
+    r_hmpc = (3.0 * (m_msun * H) / (4.0 * np.pi * rho_m0_h2)) ** (1.0 / 3.0)
+    x = np.outer(r_hmpc, k)
+    w = np.where(x < 1e-3, 1.0 - x**2 / 10.0 + x**4 / 280.0, 3.0 * (np.sin(x) - x * np.cos(x)) / x**3)
+    trapz = np.trapezoid if hasattr(np, "trapezoid") else np.trapz
+    sigma = np.sqrt(trapz(k**3 * p * w**2 / (2.0 * np.pi**2), np.log(k), axis=-1)) * d_z
+    dlnsinv_dlnm = -np.gradient(np.log(sigma), np.log(r_hmpc)) / 3.0
+
+    zp1 = redshift + 1.0
+    a_amp = 0.222 * zp1**0.269
+    a_slope = 1.71 * zp1**0.321
+    b_scale = 2.24 * zp1 ** (-0.621)
+    c_cut = 1.46 * zp1 ** (-0.153)
+    f_b16 = a_amp * ((sigma / b_scale) ** (-a_slope) + 1.0) * np.exp(-c_cut / sigma**2)
+
+    om_z = om0 * zp1**3 / (om0 * zp1**3 + ol0)
+    gamma0 = 3.54e-2 + om_z**0.09
+    gamma1 = 4.56e-2 + 2.68e-2 / om_z
+    gamma2 = 0.721 + 3.50e-2 / om_z
+    gamma3 = 0.628 + 0.164 / om_z
+    delta0 = -1.67e-2 + 2.18e-2 * om_z
+    delta1 = 6.52e-3 - 6.86e-3 * om_z
+    gamma = gamma0 + gamma1 * np.exp(-((gamma2 - redshift) / gamma3) ** 2)
+    delta = delta0 + delta1 * redshift
+    f_b16 = f_b16 * (gamma + delta * np.log(m_msun))
+    return m_msun, (rho_m0_h2 * H**2 / m_msun) * f_b16 * np.abs(dlnsinv_dlnm)
 
 
 def set_hmf_x_ticks(ax):
@@ -283,6 +353,8 @@ def binned_hmf_dndlnm(mass_msun, box_size_mpc):
 
 
 def bocquet16_theory(redshift, ps_model):
+    if not colossus_has_project_models():
+        return _fallback_bocquet16_theory(redshift, ps_model)
     mass_msun_h = THEORY_MASS_MSUN * H
     hmf_h3 = mass_function.massFunction(
         mass_msun_h,
@@ -296,7 +368,7 @@ def bocquet16_theory(redshift, ps_model):
     return THEORY_MASS_MSUN, hmf_h3 * H**3
 
 
-def interpolate_ratio(sim_mass, sim_hmf, sim_err, theory_mass, theory_hmf):
+def interpolate_ratio(sim_mass, sim_hmf, sim_err, theory_mass, theory_hmf, sim_err_lo=None, sim_err_hi=None):
     finite = np.isfinite(theory_hmf) & (theory_hmf > 0.0)
     theory_at_sim = 10 ** np.interp(
         np.log10(sim_mass),
@@ -306,6 +378,13 @@ def interpolate_ratio(sim_mass, sim_hmf, sim_err, theory_mass, theory_hmf):
         right=np.nan,
     )
     valid = np.isfinite(theory_at_sim) & (theory_at_sim > 0.0)
+    if sim_err_lo is not None and sim_err_hi is not None:
+        return (
+            sim_mass[valid],
+            sim_hmf[valid] / theory_at_sim[valid],
+            sim_err_lo[valid] / theory_at_sim[valid],
+            sim_err_hi[valid] / theory_at_sim[valid],
+        )
     return sim_mass[valid], sim_hmf[valid] / theory_at_sim[valid], sim_err[valid] / theory_at_sim[valid]
 
 
@@ -316,19 +395,24 @@ def bt_to_pl_ratio(bt_data, pl_data):
         if np.isfinite(mass) and np.isfinite(hmf) and np.isfinite(err) and hmf > 0.0
     }
     masses = []
-    ratios = []
-    errors = []
+    bt_hmfs = []
+    bt_errs = []
+    pl_hmfs = []
+    pl_errs = []
     for mass, hmf, err in zip(bt_data["mass"], bt_data["hmf"], bt_data["err"]):
         key = round(float(np.log10(mass)), 10)
         if key not in pl_lookup or not (np.isfinite(hmf) and np.isfinite(err) and hmf > 0.0):
             continue
         pl_hmf, pl_err = pl_lookup[key]
-        ratio = hmf / pl_hmf
-        ratio_err = ratio * np.sqrt((err / hmf) ** 2 + (pl_err / pl_hmf) ** 2)
         masses.append(mass)
-        ratios.append(ratio)
-        errors.append(ratio_err)
-    return np.asarray(masses), np.asarray(ratios), np.asarray(errors)
+        bt_hmfs.append(hmf)
+        bt_errs.append(err)
+        pl_hmfs.append(pl_hmf)
+        pl_errs.append(pl_err)
+    ratios, ratio_err_lo, ratio_err_hi = poisson_ratio_asym_errors(
+        bt_hmfs, pl_hmfs, err1=bt_errs, err2=pl_errs
+    )
+    return np.asarray(masses), ratios, ratio_err_lo, ratio_err_hi
 
 
 def collect_results():
@@ -368,15 +452,21 @@ def collect_results():
                     n_total=n_total,
                 )
             theory_mass, theory_hmf = bocquet16_theory(redshift, model["ps_model"])
-            ratio_mass, ratio, ratio_err = interpolate_ratio(centers, hmf, err, theory_mass, theory_hmf)
+            err_lo, err_hi = poisson_asym_errors(hmf, sym_err=err)
+            ratio_mass, ratio, ratio_err_lo, ratio_err_hi = interpolate_ratio(
+                centers, hmf, err, theory_mass, theory_hmf, sim_err_lo=err_lo, sim_err_hi=err_hi
+            )
 
             sim_results[name][snap] = {
                 "mass": centers,
                 "hmf": hmf,
                 "err": err,
+                "err_lo": err_lo,
+                "err_hi": err_hi,
                 "ratio_mass": ratio_mass,
                 "ratio": ratio,
-                "ratio_err": ratio_err,
+                "ratio_err_lo": ratio_err_lo,
+                "ratio_err_hi": ratio_err_hi,
                 "redshift": redshift,
                 "n_kept": n_kept,
                 "n_total": n_total,
@@ -423,14 +513,20 @@ def collect_results_from_public():
             n_kept = int(float(rows[0].get("n_kept", 0) or 0))
             n_total = int(float(rows[0].get("n_total", 0) or 0))
             theory_mass, theory_hmf = bocquet16_theory(redshift, model["ps_model"])
-            ratio_mass, ratio, ratio_err = interpolate_ratio(centers, hmf, err, theory_mass, theory_hmf)
+            err_lo, err_hi = poisson_asym_errors(hmf, sym_err=err)
+            ratio_mass, ratio, ratio_err_lo, ratio_err_hi = interpolate_ratio(
+                centers, hmf, err, theory_mass, theory_hmf, sim_err_lo=err_lo, sim_err_hi=err_hi
+            )
             sim_results[name][snap] = {
                 "mass": centers,
                 "hmf": hmf,
                 "err": err,
+                "err_lo": err_lo,
+                "err_hi": err_hi,
                 "ratio_mass": ratio_mass,
                 "ratio": ratio,
-                "ratio_err": ratio_err,
+                "ratio_err_lo": ratio_err_lo,
+                "ratio_err_hi": ratio_err_hi,
                 "redshift": redshift,
                 "n_kept": n_kept,
                 "n_total": n_total,
@@ -475,20 +571,24 @@ def plot_results(sim_results, theory_results):
             bt_data = sim_results.get(name, {}).get(snap)
             if bt_data is None:
                 continue
-            ratio_mass, ratio, ratio_err = bt_to_pl_ratio(bt_data, pl_data)
+            ratio_mass, ratio, ratio_err_lo, ratio_err_hi = bt_to_pl_ratio(bt_data, pl_data)
             bt_pl_ratio_results[name][snap] = {
                 "mass": ratio_mass,
                 "ratio": ratio,
-                "ratio_err": ratio_err,
+                "ratio_err_lo": ratio_err_lo,
+                "ratio_err_hi": ratio_err_hi,
             }
-            bt_pl_ratio_values_by_row[row].extend(np.concatenate([ratio, ratio - ratio_err, ratio + ratio_err]))
+            bt_pl_ratio_values_by_row[row].extend(
+                np.concatenate([ratio, ratio - ratio_err_lo, ratio + ratio_err_hi])
+            )
         for name in MODELS:
             data = sim_results.get(name, {}).get(snap)
             if data is not None:
                 residual = data["ratio"] - 1.0
-                error = data["ratio_err"]
+                err_lo = data["ratio_err_lo"]
+                err_hi = data["ratio_err_hi"]
                 sim_b16_residuals_by_row[row].extend(
-                    np.concatenate([residual, residual - error, residual + error])
+                    np.concatenate([residual, residual - err_lo, residual + err_hi])
                 )
 
     bt_pl_ratio_ylims = {}
@@ -543,7 +643,7 @@ def plot_results(sim_results, theory_results):
                 ax_upper.errorbar(
                     sim["mass"],
                     sim["hmf"],
-                    yerr=sim["err"],
+                    yerr=np.vstack((sim["err_lo"], sim["err_hi"])),
                     fmt=model["marker"],
                     color=model["color"],
                     markersize=3.5,
@@ -556,7 +656,7 @@ def plot_results(sim_results, theory_results):
                 ax_model.errorbar(
                     sim["ratio_mass"],
                     sim["ratio"] - 1.0,
-                    yerr=sim["ratio_err"],
+                    yerr=np.vstack((sim["ratio_err_lo"], sim["ratio_err_hi"])),
                     fmt=model["marker"],
                     color=model["color"],
                     markersize=3.2,
@@ -574,7 +674,7 @@ def plot_results(sim_results, theory_results):
                 ax_bt.errorbar(
                     ratio_data["mass"],
                     ratio_data["ratio"],
-                    yerr=ratio_data["ratio_err"],
+                    yerr=np.vstack((ratio_data["ratio_err_lo"], ratio_data["ratio_err_hi"])),
                     fmt=model["marker"],
                     color=model["color"],
                     markersize=3.3,
@@ -601,11 +701,15 @@ def plot_results(sim_results, theory_results):
         ax_model.set_xlim(1.0e8, 2.0e11)
         ax_model.set_ylim(*sim_b16_residual_ylims[row])
         set_hmf_log_ticks(ax_upper, y_decades=(int(np.log10(y_min)), 2))
-        set_hmf_ratio_ticks(ax_bt, ratio_ticks=BT_PL_LABEL_TICKS)
+        row_ratio_ticks = np.array([0.1, 1.0, 10.0]) if row == 0 else np.array([0.1, 10.0, 1000.0])
+        set_hmf_ratio_ticks(ax_bt, ratio_ticks=row_ratio_ticks)
         set_hmf_residual_ticks(ax_model)
         mark_m200c_resolution(ax_upper, annotate=False)
         mark_m200c_resolution(ax_bt, annotate=(idx == 0))
         mark_m200c_resolution(ax_model, annotate=False)
+        mark_pivot_masses(ax_upper, annotate=True, label_y=0.79, fontsize=10.5)
+        mark_pivot_masses(ax_bt, annotate=False)
+        mark_pivot_masses(ax_model, annotate=False)
         ax_bt.axhline(1.0, color="black", linewidth=0.7, alpha=0.65)
         ax_bt.axhline(2.0, color="0.5", linewidth=0.55, linestyle=":", alpha=0.7)
         ax_bt.axhline(5.0, color="0.5", linewidth=0.55, linestyle=":", alpha=0.7)

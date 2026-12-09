@@ -20,6 +20,7 @@ reference = 虚线 NFW fitting；纵轴为物理密度 rho [M_sun/kpc^3]，
 横轴为 r/R200m。
 """
 
+import csv
 import os
 import numpy as np
 import matplotlib.pyplot as plt
@@ -68,8 +69,11 @@ from cosmology_plot_style import JOURNAL_COLORS, apply_journal_style, format_axe
 # ===================================================
 # 配置参数
 # ===================================================
-H0 = 67.4  # 哈勃常数 (km/s/Mpc)
-omega_m = 0.315  # 物质密度参数 (Planck 2018)
+H0 = 67.36  # 哈勃常数 (km/s/Mpc)
+omega_m = 0.3153  # 物质密度参数 (Planck 2018)
+omega_b = 0.0493
+n_s = 0.9649
+sigma_8 = 0.8111
 
 DATA_ROOT = WORKSPACE_ROOT / "data"
 PAPERPLOT_ROOT_ENV = os.environ.get("PAPERPLOT_ROOT")
@@ -93,7 +97,11 @@ COLOSSUS_BASE_DIR.mkdir(parents=True, exist_ok=True)
 colossus_settings.BASE_DIR = str(COLOSSUS_BASE_DIR)
 
 # 设置宇宙学。必须在设置 Colossus cache 目录后初始化，避免写入只读 home。
-_cosmo = cosmology.setCosmology('planck18', persistence='')
+_cosmo = cosmology.setCosmology(
+    "paper_planck18",
+    dict(flat=True, H0=H0, Om0=omega_m, Ob0=omega_b, ns=n_s, sigma8=sigma_8, relspecies=False),
+    persistence="r",
+)
 _cosmo.k_Pk_Nbins = [10, 30, 60, 600, 10]
 
 CDM_SOAP_PATH = DATA_ROOT / "PL/PL_25_1024/SOAP_full_000_056/simulation_test/SOAP_uncompressed/HBTplus/halo_properties_0056.hdf5"
@@ -108,16 +116,38 @@ MAIN_PARTICLE_MASS_MSUN = 1.89e6
 SOFTENING_KPC_Z0 = 0.725
 THEORY_CONCENTRATION_MODEL = "diemer19"
 THEORY_CONCENTRATION_LABEL = "Diemer19"
-THEORY_PS_SPECS = [
-    ("PL", {"model": "eisenstein98_pl"}),
-    ("BTKP1", {"model": "eisenstein98_bt"}),
-    ("BTKP10", {"model": "eisenstein98_bt_soft"}),
-]
+
+
+def _build_tabulated_ps_specs():
+    """Build portable Colossus tabulated power-spectrum args matching Sec. III.A."""
+    ps_csv = SCRIPT_PATH.parents[1] / "figure_data" / "input_power_spectra" / "input_power_spectra.csv"
+    if not ps_csv.exists():
+        return [
+            ("PL", {"model": "eisenstein98_pl"}),
+            ("BTKP1", {"model": "eisenstein98_bt"}),
+            ("BTKP10", {"model": "eisenstein98_bt_soft"}),
+        ]
+    with ps_csv.open(newline="", encoding="utf-8") as fh:
+        rows = list(csv.DictReader(fh))
+    ps_dir = Path("/tmp/colossus_ps_tables")
+    ps_dir.mkdir(parents=True, exist_ok=True)
+    specs = []
+    for label, csv_model in (("PL", "PL"), ("BTKP1", "BT_soft"), ("BTKP10", "BT_deep")):
+        pts = sorted((float(r["k_hMpc"]), float(r["P_k_Mpc_over_h_cubed"])) for r in rows if r["model"] == csv_model)
+        tab_path = ps_dir / f"ps_{label}.txt"
+        with tab_path.open("w", encoding="utf-8") as out_fh:
+            for k_val, p_val in pts:
+                out_fh.write(f"{np.log10(k_val):.8f} {np.log10(p_val):.8f}\n")
+        specs.append((label, {"model": f"tab_{label}", "path": str(tab_path)}))
+    return specs
+
+
+THEORY_PS_SPECS = _build_tabulated_ps_specs()
 
 # ===================================================
 # 核心函数
 # ===================================================
-def calculate_critical_density(H0=67.4):
+def calculate_critical_density(H0=H0):
     """计算宇宙临界密度"""
     G = 6.67430e-11      # 万有引力常数 (m³ kg⁻¹ s⁻²)
     km_to_m = 1000.0     # 千米到米转换
@@ -211,7 +241,7 @@ def calculate_stacked_sim_profile(C200_array, delta_vir=200, n_points=24, max_ha
     return x, rho_med, rho_lo, rho_hi
 
 def calculate_ratio_profile(numerator, denominator):
-    """Compute BT/PL median ratio with asymmetric percentile-band propagation."""
+    """Compute BT/PL median ratio with asymmetric quadrature propagation of 16th-84th percentile bounds."""
     x_num, med_num, lo_num, hi_num = numerator
     x_den, med_den, lo_den, hi_den = denominator
     if not np.allclose(x_num, x_den):
@@ -221,13 +251,15 @@ def calculate_ratio_profile(numerator, denominator):
 
     valid = (med_num > 0) & (med_den > 0) & (lo_den > 0) & (hi_den > 0)
     ratio = np.full_like(med_num, np.nan, dtype=float)
-    ratio_lo = np.full_like(med_num, np.nan, dtype=float)
-    ratio_hi = np.full_like(med_num, np.nan, dtype=float)
+    yerr_low = np.full_like(med_num, np.nan, dtype=float)
+    yerr_high = np.full_like(med_num, np.nan, dtype=float)
     ratio[valid] = med_num[valid] / med_den[valid]
-    ratio_lo[valid] = lo_num[valid] / hi_den[valid]
-    ratio_hi[valid] = hi_num[valid] / lo_den[valid]
-    yerr_low = np.maximum(ratio - ratio_lo, 0.0)
-    yerr_high = np.maximum(ratio_hi - ratio, 0.0)
+    bt_lo_rel = np.maximum(med_num[valid] - lo_num[valid], 0.0) / med_num[valid]
+    bt_hi_rel = np.maximum(hi_num[valid] - med_num[valid], 0.0) / med_num[valid]
+    pl_lo_rel = np.maximum(med_den[valid] - lo_den[valid], 0.0) / med_den[valid]
+    pl_hi_rel = np.maximum(hi_den[valid] - med_den[valid], 0.0) / med_den[valid]
+    yerr_low[valid] = np.minimum(ratio[valid] * np.hypot(bt_lo_rel, pl_hi_rel), 0.99 * ratio[valid])
+    yerr_high[valid] = ratio[valid] * np.hypot(bt_hi_rel, pl_lo_rel)
     return x_num, ratio, yerr_low, yerr_high
 
 def calculate_theory_nfw_profile(target_mass, ps_args, delta_vir=200, n_points=100):

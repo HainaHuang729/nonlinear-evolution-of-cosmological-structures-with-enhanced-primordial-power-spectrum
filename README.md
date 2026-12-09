@@ -1,8 +1,8 @@
-# Dark Matter Halo Formation with Enhanced Small-Scale Primordial Power
+# Nonlinear Structure Formation with Enhanced Small-Scale Primordial Power Spectrum
 
 This repository contains the manuscript source, manuscript figures, reduced
-numerical data, and figure-regeneration scripts for the article *Dark Matter
-Halo Formation with Enhanced Small-Scale Primordial Power*.
+numerical data, and figure-regeneration scripts for the article *Nonlinear
+Structure Formation with Enhanced Small-Scale Primordial Power Spectrum*.
 
 ## Quick Start
 
@@ -24,10 +24,10 @@ python public_data/ps25-kp10-z0-20261026/plot_ps25_btpl.py
 
 This writes `power-spectrum-btpl.png` at the repository root.
 
-The complete v1.1.0 reproduction package, including the compact halo catalog,
+The complete v1.2.0 reproduction package, including the compact halo catalog,
 projection inputs, radial-profile caches, and project Colossus source, is
-available on [Zenodo](https://doi.org/10.5281/zenodo.23788725). Download
-`nonlinear-complete-v1.1.0.tar.gz` and its SHA-256 sidecar from that record.
+available on [Zenodo](https://doi.org/10.5281/zenodo.24455135). Download
+`nonlinear-complete-v1.2.0.tar.gz` and its SHA-256 sidecar from that record.
 After checking the archive checksum and extracting it, run inside the package:
 
 ```bash
@@ -36,7 +36,7 @@ python public_data/scripts/validate_article_halo_catalog.py halo_catalog --artic
 python public_data/scripts/reproduce_all_figures.py
 ```
 
-The command writes 12 figures to `reproduced_figures/` and records dimensions,
+The command writes all 13 active figures (12 PNGs + 1 PDF) to `reproduced_figures/` and records dimensions,
 byte sizes, and SHA-256 checksums in `figure_manifest_sha256.csv`. The archive
 also includes the original manuscript figures and successful verification
 outputs. See `verification/requirements-tested.txt` for the exact tested
@@ -46,7 +46,7 @@ and scripts; download the complete archive for all binary inputs.
 ## Repository Layout
 
 - `main.tex` and `main.bib`: manuscript source and bibliography.
-- Root-level PNG files: figures used by the manuscript.
+- Root-level PNG and PDF files: the 13 active figures used by the manuscript.
 - `public_data/figure_data/`: reduced numerical inputs for the figures and
   quoted comparisons.
 - `public_data/scripts/`: figure-regeneration, reduction, extraction, and
@@ -60,15 +60,16 @@ and scripts; download the complete archive for all binary inputs.
 
 ## Data Release
 
-The [complete v1.1.0 release](https://doi.org/10.5281/zenodo.23788725) contains
+The [complete v1.2.0 release](https://doi.org/10.5281/zenodo.24455135) contains
 all figure inputs and a 74.2 MiB compact catalog: nine HDF5 files with FOF and
 `M200c` halo inputs at snapshots 24, 27, 30, 32, 40, and 56, tracked mass
 histories, and radial-profile selections. All catalog checksum and table
-validation checks pass, and all 12 figures were regenerated from the package.
+validation checks pass, and all 13 active figures are regenerated from the package.
 
-The [original v1.0.0 archive](https://doi.org/10.5281/zenodo.22007478) preserves
-the source and reduced tables at commit `bb7891e`. It remains available as a
-historical version; use v1.1.0 for the complete current reproduction package.
+The previous [v1.1.0 release](https://doi.org/10.5281/zenodo.23788725) and
+[original v1.0.0 archive](https://doi.org/10.5281/zenodo.22007478) (preserving
+the source and reduced tables at commit `bb7891e`) remain available as historical
+versions; use v1.2.0 for the current reproduction package.
 
 The full SWIFT snapshots and complete HBT-HERONS and SOAP catalogs are not
 included because they are hundreds of gigabytes per model and are not required

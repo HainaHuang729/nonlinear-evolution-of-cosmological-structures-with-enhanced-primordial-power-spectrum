@@ -1,9 +1,10 @@
 # Article Script Guide
 
-This directory contains the complete set of 29 scripts retained with the
-article. It stays flat because several scripts import the shared plotting
-module or call neighboring scripts by filename. Classification is recorded
-here and in `SCRIPT_MANIFEST.csv` without changing those stable paths.
+This directory contains 35 scripts retained with the article (plus
+`../ps25-kp10-z0-20261026/plot_ps25_btpl.py`, 36 scripts total). It stays flat
+because several scripts import the shared plotting module or call neighboring
+scripts by filename. Classification is recorded here and in
+`SCRIPT_MANIFEST.csv` without changing those stable paths.
 
 ## Reproduce the manuscript figures
 
@@ -13,21 +14,23 @@ From the root of the release, run:
 python public_data/scripts/reproduce_all_figures.py
 ```
 
-This command uses the released reduced data and regenerates all 12 manuscript
-figures. It does not read the full SWIFT snapshots or complete halo catalogs.
+This command uses the released reduced data and regenerates all 13 active
+manuscript figures (12 PNGs + 1 PDF). It does not read the full SWIFT snapshots
+or complete halo catalogs.
 
 ## Current portable figure scripts
 
-- `reproduce_all_figures.py`: runs and validates the complete 12-figure set.
+- `reproduce_all_figures.py`: runs and validates the complete 13-figure set.
 - `plot_input_power_spectrum.py`: input linear matter spectra.
-- `plot_projection_public.py`: projected-density mosaic labels.
+- `plot_projection_public.py`: projected-density mosaic labels and `5 h^-1 Mpc` scale bar.
 - `plot_hmf_public_ratio.py`: FOF halo mass function.
 - `plot_bocquet16_m200c_hmf.py`: M200c halo mass function.
+- `plot_halo_bias.py`: distinct-SO M200m halo--matter bias figure (`halo-bias-soap-tinker10.pdf`).
 - `plot_same_trackid_no_envelope_allmodels.py`: half-mass redshift.
-- `plot_mass_assembly_history_correa.py`: median mass-assembly histories.
-- `bt_plot_halo_density_radial_trial_png.py`: radial density profiles.
-- `concentration_qc_kp10.py`: three concentration figures.
-- `../ps25-kp10-z0-20261026/plot_ps25_btpl.py`: current simulation-only nonlinear matter power spectrum and BT/PL ratios. The older `plot_power_spectrum_public_ratio.py` retains the historical HMcode comparison.
+- `plot_mass_assembly_history_correa.py`: median mass-assembly histories with Planck 2018 Neistein--Dekel EPS ODE comparison (`q=3.0`).
+- `bt_plot_halo_density_radial_trial_png.py`: direct particle radial density profiles (`halo-density-radial-mb-corrected.png`).
+- `plot_concentration_relaxation.py`: three relaxation-split and full-sample concentration figures (`concentration-qc-{d19,i21-relaxed-fit,l16}-relaxation.png`).
+- `../ps25-kp10-z0-20261026/plot_ps25_btpl.py`: current interlaced PCS phase-pair nonlinear matter power spectrum and BT/PL ratios. The older `plot_power_spectrum_public_ratio.py` and `concentration_qc_kp10.py` are retained for provenance.
 - `plot_fof_hmf_resolution.py`: FOF resolution and volume appendix.
 
 ## Upstream cluster reductions
@@ -37,12 +40,14 @@ them through Slurm in the project workspace; they are not part of the portable
 one-command path.
 
 - `halomass_fof_reed07.py`: derives FOF mass-function measurements.
-- `compute_sim_power_spectrum.py`: measures simulation power spectra.
+- `measure_bias_paired_jackknife.py`: cluster-ready distinct-SO halo-bias and 8-octant paired jackknife estimator.
+- `compute_sim_power_spectrum.py`: measures simulation power spectra (using `power_spectrum_estimators.py` and `hdf5_unit_utils.py`).
+- `compute_eps_ode_mah_curves.py`: integrates Planck 2018 Neistein--Dekel EPS ODE curves (`q=3.0` and `q=2.2`) on released tables.
 - `plot_power_spectrum_bt_over_pl.py`: builds the nonlinear power-spectrum
   comparison tables and project figure.
 - `extract_article_halo_catalog.py`: builds the compact per-halo release.
 
-## Validation and release workflow
+## Validation, shared helpers, and release workflow
 
 - `validate_article_halo_catalog.py`: validates the compact catalog against
   released figure tables.
@@ -52,6 +57,8 @@ one-command path.
 - `bt_submit_halo_density_radial_n100_power.sh`: radial-profile Slurm job.
 - `plot_mass_assembly_history_correa.sbatch`: MAH plotting Slurm job.
 - `cosmology_plot_style.py`: shared plotting style.
+- `power_spectrum_estimators.py`: interlaced PCS/CIC/NGP mesh assignment and window-deconvolved estimator.
+- `hdf5_unit_utils.py`: shared HDF5 unit-conversion helpers.
 
 ## Archived revision scripts
 

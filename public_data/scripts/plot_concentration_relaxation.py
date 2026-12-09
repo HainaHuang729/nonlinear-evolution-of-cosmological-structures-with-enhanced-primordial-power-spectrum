@@ -107,6 +107,20 @@ def positive_log10(values: np.ndarray) -> np.ndarray:
     return np.log10(values, out=np.full_like(values, np.nan), where=values > 0)
 
 
+def median_logc_se(data: dict[str, np.ndarray], group: str) -> np.ndarray:
+    """Asymptotic standard error of the sample median in log10(c200c)."""
+    p16 = data.get(f"logc_{group}_p16")
+    p84 = data.get(f"logc_{group}_p84")
+    count = data.get(f"n_{group}")
+    if p16 is None or p84 is None or count is None:
+        return np.full_like(data["log10_mass_center"], np.nan, dtype=float)
+    sigma68 = 0.5 * (p84 - p16)
+    ok = np.isfinite(sigma68) & (sigma68 > 0) & (count > 0)
+    se = np.full_like(sigma68, np.nan, dtype=float)
+    se[ok] = 1.2533141373 * sigma68[ok] / np.sqrt(count[ok])
+    return se
+
+
 def points(
     ax: plt.Axes,
     x: np.ndarray,
@@ -219,13 +233,17 @@ def bt_pl_ratios(
     colors: tuple[str, ...],
     sample: str,
     filled: bool,
-) -> bool:
+) -> tuple[bool, float, float]:
     pl = measurements["PL"]
     count_field = f"n_{sample}"
     concentration_field = f"c200c_{sample}"
+    pl_se_all = median_logc_se(pl, sample)
     has_common_bins = False
+    lo_vals: list[float] = []
+    hi_vals: list[float] = []
     for model, color, marker in zip(MODELS[1:], colors[1:], MARKERS[1:]):
         bt = measurements[model]
+        bt_se_all = median_logc_se(bt, sample)
         mass, bt_index, pl_index = np.intersect1d(
             bt["log10_mass_center"],
             pl["log10_mass_center"],
@@ -236,11 +254,35 @@ def bt_pl_ratios(
         denominator = pl[concentration_field][pl_index]
         ratio = np.divide(numerator, denominator, out=np.full_like(mass, np.nan), where=denominator > 0)
         shown = points(ax, mass, ratio, count, color, marker, filled)
+        se_log = np.hypot(bt_se_all[bt_index], pl_se_all[pl_index])
+        ok = shown & np.isfinite(se_log) & (se_log > 0) & (ratio > 0)
+        if np.any(ok):
+            yerr_lo = ratio[ok] * (1.0 - 10.0 ** (-se_log[ok]))
+            yerr_hi = ratio[ok] * (10.0 ** (se_log[ok]) - 1.0)
+            ax.errorbar(
+                mass[ok],
+                ratio[ok],
+                yerr=[yerr_lo, yerr_hi],
+                fmt="none",
+                ecolor=color,
+                elinewidth=0.75,
+                capsize=1.2,
+                capthick=0.75,
+                alpha=0.72,
+                zorder=3,
+            )
+            lo_vals.extend(ratio[ok] - yerr_lo)
+            hi_vals.extend(ratio[ok] + yerr_hi)
+        elif np.any(shown):
+            lo_vals.extend(ratio[shown])
+            hi_vals.extend(ratio[shown])
         has_common_bins |= bool(shown.any())
     ax.axhline(1, color="0.45", linewidth=0.85)
-    ax.set_ylim(0.62, 4.18)
+    lo_bound = min(0.62, min(lo_vals, default=0.62) - 0.04)
+    hi_bound = max(4.18, max(hi_vals, default=4.18) + 0.08)
+    ax.set_ylim(lo_bound, hi_bound)
     ax.set_yticks([1, 2, 3, 4])
-    return has_common_bins
+    return has_common_bins, lo_bound, hi_bound
 
 
 def overview(
@@ -334,6 +376,26 @@ def overview(
                 values = data[f"c200c_{group}"] / theory
                 selected = points(ratio, x, values, data[f"n_{group}"], color, marker, filled)
                 ratios.extend(values[selected])
+                if spread:
+                    se_log = median_logc_se(data, group)
+                    ok = selected & np.isfinite(se_log) & (se_log > 0) & (values > 0)
+                    if np.any(ok):
+                        yerr_lo = values[ok] * (1.0 - 10.0 ** (-se_log[ok]))
+                        yerr_hi = values[ok] * (10.0 ** (se_log[ok]) - 1.0)
+                        ratio.errorbar(
+                            x[ok],
+                            values[ok],
+                            yerr=[yerr_lo, yerr_hi],
+                            fmt="none",
+                            ecolor=color,
+                            elinewidth=0.75,
+                            capsize=1.2,
+                            capthick=0.75,
+                            alpha=0.72,
+                            zorder=3,
+                        )
+                        ratios.extend(values[ok] - yerr_lo)
+                        ratios.extend(values[ok] + yerr_hi)
 
             if not bt_pl:
                 low = data["relaxed_fraction_all"]
@@ -367,7 +429,7 @@ def overview(
 
         if bt_pl:
             sample = "relaxed" if relaxed_only else "all"
-            has_common_bins = bt_pl_ratios(frac, measurements, colors, sample, relaxed_only)
+            has_common_bins, _, _ = bt_pl_ratios(frac, measurements, colors, sample, relaxed_only)
         else:
             has_common_bins = True
             frac.set_ylim(-0.06, 1.06)
@@ -387,9 +449,25 @@ def overview(
         redshift_labels.append((top, label))
         for ax in (top, ratio, frac):
             setup(ax, shade=True)
+            style.mark_pivot_masses(
+                ax,
+                log10_x=True,
+                annotate=(ax is top),
+                fontsize=10.0,
+                label_overrides={"BT10": (0.91, "right"), "BT1": (0.70, "right")},
+            )
         if bt_pl and not has_common_bins:
             frac.grid(False)
-            frac.text(0.5, 0.62, "No common bins", transform=frac.transAxes, fontsize=10.4, ha="center", va="center")
+            frac.text(
+                0.30,
+                0.56,
+                "No common bins",
+                transform=frac.transAxes,
+                fontsize=10.0,
+                ha="center",
+                va="center",
+                bbox=dict(facecolor="white", edgecolor="none", alpha=0.90, pad=1.5),
+            )
         ratio.tick_params(axis="y", which="major", labelsize=13.4)
         for ax in (top, ratio):
             ax.tick_params(labelbottom=False)
