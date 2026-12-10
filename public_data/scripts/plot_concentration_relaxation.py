@@ -156,7 +156,7 @@ def setup(ax: plt.Axes, *, shade: bool = False) -> None:
         tick.set_fontweight("bold")
 
 
-def add_legend(fig: plt.Figure, colors: tuple[str, ...], prescription: str) -> None:
+def add_legend(fig: plt.Figure, colors: tuple[str, ...], prescription: str, *, bbox_y: float = 0.014) -> None:
     model_handles = [
         Line2D(
             [],
@@ -198,7 +198,7 @@ def add_legend(fig: plt.Figure, colors: tuple[str, ...], prescription: str) -> N
     fig.legend(
         handles=handles,
         loc="lower center",
-        bbox_to_anchor=(0.5, 0.014),
+        bbox_to_anchor=(0.5, bbox_y),
         ncols=len(handles),
         fontsize=10.6,
         columnspacing=1.0,
@@ -293,10 +293,13 @@ def overview(
     *,
     log_ratio: bool = True,
     bt_pl: bool = True,
+    show_scatter: bool | None = None,
     redshift_gap: float = 0.21,
 ) -> plt.Figure:
     spread = prescription in {"D19", "L16", "I21R"}
     relaxed_only = prescription in {"L16", "I21R"}
+    if show_scatter is None:
+        show_scatter = prescription == "D19"
     if prescription == "D19":
         concentration_groups = ratio_groups = (("all", False),)
     elif relaxed_only:
@@ -306,31 +309,38 @@ def overview(
         ratio_groups = (("all", False), ("relaxed", True))
 
     axis_title_size = 16 if prescription == "D19" else plt.rcParams["axes.labelsize"]
-    ratio_title_size = 14 if prescription == "D19" else 12
-    fig = plt.figure(figsize=(8.6, 8.45))
+    ratio_title_size = 13.0 if show_scatter else (14 if prescription == "D19" else 12)
+    figsize = (8.6, 9.25) if show_scatter else (8.6, 8.45)
+    fig = plt.figure(figsize=figsize)
     grid = fig.add_gridspec(
         2,
         2,
         left=0.115,
         right=0.985,
-        bottom=0.107,
-        top=0.972,
+        bottom=0.102 if show_scatter else 0.107,
+        top=0.975 if show_scatter else 0.972,
         wspace=0.17,
-        hspace=redshift_gap,
+        hspace=0.20 if show_scatter else redshift_gap,
     )
-    add_legend(fig, colors, prescription)
+    add_legend(fig, colors, prescription, bbox_y=0.010 if show_scatter else 0.014)
     redshift_labels: list[tuple[plt.Axes, plt.Text]] = []
 
     for i, (snapshot, z, xlim, ylim) in enumerate(PANELS):
         row, column = divmod(i, 2)
-        ratio_height = 1.95 if log_ratio else 1.55
-        bottom_height = 1.71 if bt_pl else 1.30
-        sub = grid[row, column].subgridspec(
-            3, 1, height_ratios=(4.75, ratio_height, bottom_height), hspace=0.075
-        )
+        ratio_height = (1.75 if show_scatter else 1.95) if log_ratio else 1.55
+        bottom_height = (1.65 if show_scatter else 1.71) if bt_pl else 1.30
+        if show_scatter:
+            sub = grid[row, column].subgridspec(
+                4, 1, height_ratios=(4.25, ratio_height, bottom_height, 1.70), hspace=0.10
+            )
+        else:
+            sub = grid[row, column].subgridspec(
+                3, 1, height_ratios=(4.75, ratio_height, bottom_height), hspace=0.075
+            )
         top = fig.add_subplot(sub[0])
         ratio = fig.add_subplot(sub[1], sharex=top)
         frac = fig.add_subplot(sub[2], sharex=top)
+        scatter = fig.add_subplot(sub[3], sharex=top) if show_scatter else None
         ratios: list[float] = []
         concentrations: list[float] = []
         measurements = {model: series(rows, model, snapshot) for model in MODELS}
@@ -404,6 +414,10 @@ def overview(
                 frac.plot(x, np.where(qualified, low, np.nan), color=color, linestyle="-", linewidth=1, alpha=0.8)
                 points(frac, x, low, fraction_count, color, marker, filled=True)
 
+            if scatter is not None:
+                sigma68 = 0.5 * (data["logc_all_p84"] - data["logc_all_p16"])
+                points(scatter, x, sigma68, data["n_all"], color, marker, filled=False)
+
         top.set_xlim(xlim)
         top.set_xticks(np.arange(np.ceil(xlim[0]), xlim[1], 1))
         top.set_ylim(min(ylim[0], min(concentrations) - 0.05), max(ylim[1], max(concentrations) + 0.05))
@@ -436,6 +450,13 @@ def overview(
             frac.set_yticks([0, 0.5, 1])
             frac.yaxis.set_major_formatter(PercentFormatter(1, decimals=0))
 
+        if scatter is not None:
+            scatter.set_ylim(0.05, 0.38)
+            scatter.set_yticks([0.1, 0.2, 0.3], labels=["0.1", "0.2", "0.3"])
+            scatter.yaxis.set_minor_locator(FixedLocator([0.15, 0.25, 0.35]))
+            scatter.yaxis.set_minor_formatter(NullFormatter())
+            scatter.tick_params(axis="y", which="major", labelsize=12.5)
+
         label = top.text(
             0.95,
             0.91,
@@ -447,7 +468,8 @@ def overview(
             zorder=6,
         )
         redshift_labels.append((top, label))
-        for ax in (top, ratio, frac):
+        panel_axes = (top, ratio, frac, scatter) if scatter is not None else (top, ratio, frac)
+        for ax in panel_axes:
             setup(ax, shade=True)
             style.mark_pivot_masses(
                 ax,
@@ -469,19 +491,23 @@ def overview(
                 bbox=dict(facecolor="white", edgecolor="none", alpha=0.90, pad=1.5),
             )
         ratio.tick_params(axis="y", which="major", labelsize=13.4)
-        for ax in (top, ratio):
+        frac.tick_params(axis="y", which="major", labelsize=12.5)
+        for ax in panel_axes[:-1]:
             ax.tick_params(labelbottom=False)
         # Keep x-tick labels on both rows because panels have distinct upper mass limits.
-        frac.tick_params(labelbottom=True)
+        bottom_ax = panel_axes[-1]
+        bottom_ax.tick_params(labelbottom=True)
         if row == 1:
-            frac.set_xlabel(MASS_LABEL, fontsize=axis_title_size)
+            bottom_ax.set_xlabel(MASS_LABEL, fontsize=axis_title_size)
         if column == 0:
             top.set_ylabel(CONC_LABEL, fontsize=axis_title_size)
             denominator = r"I21,rel" if prescription == "I21R" else prescription
             ratio.set_ylabel(rf"$c_{{\rm sim}}/c_{{\rm {denominator}}}$", fontsize=ratio_title_size)
             bottom_label = r"$c_{\rm BT}/c_{\rm PL}$" if bt_pl else r"$f_{\rm relaxed}$"
             frac.set_ylabel(bottom_label, fontsize=ratio_title_size)
-            for ax in (top, ratio, frac):
+            if scatter is not None:
+                scatter.set_ylabel(r"$\sigma_{68}(\log_{10} c)$", fontsize=10.3)
+            for ax in panel_axes:
                 ax.yaxis.set_label_coords(-0.18, 0.5)
 
     fig.canvas.draw()
