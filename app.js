@@ -602,7 +602,7 @@
     $('follow-projection').setAttribute('aria-pressed',String(S.following));
     $('sync-status').textContent=S.tab==='input'?'输入模型 · 不随投影快照变化':S.tab==='assembly'?'完整形成历史 · 选定最终质量样本':S.following?'跟随投影 · z = '+ztext(projectionZ):`独立统计 z = ${ztext(S.statsZ)} · 投影 z = ${ztext(projectionZ)}`;
     if(S.tab==='input'||S.tab==='assembly')$('sync-status').classList.remove('is-independent');
-    const legendOpts=S.tab==='hmf'?{theoryLabel:S.definition==='fof'?'Reed07 理论':'',intervalLabel:'Poisson 误差',intervalKind:'err'}:S.tab==='bias'?{theoryLabel:(S.biasDefinition==='M200m'?'Tinker10':'ST99')+' 理论',intervalLabel:'jackknife 误差',intervalKind:'err'}:S.tab==='power'?{theoryLabel:'HMcode2020 理论'}:S.tab==='assembly'?{theoryLabel:'Correa-EPS 理论',intervalLabel:'16–84% 区间',intervalKind:'band'}:S.tab==='structure'?{intervalLabel:'散布 / bootstrap 区间',intervalKind:'band'}:S.tab==='reliability'?{intervalLabel:'Poisson 误差',intervalKind:'err'}:{};
+    const legendOpts=S.tab==='hmf'?{theoryLabel:S.definition==='fof'?'Reed07 理论':'',intervalLabel:'Poisson 误差',intervalKind:'err'}:S.tab==='bias'?{theoryLabel:(S.biasDefinition==='M200m'?'Tinker10':'ST99')+' 理论',intervalLabel:'jackknife 误差',intervalKind:'err'}:S.tab==='power'?{theoryLabel:'HMcode2020 理论'}:S.tab==='assembly'?{theoryLabel:'EPS ODE (q=3.0) 理论',intervalLabel:'16–84% 区间',intervalKind:'band'}:S.tab==='structure'?{intervalLabel:'散布 / bootstrap 区间',intervalKind:'band'}:S.tab==='reliability'?{intervalLabel:'Poisson 误差',intervalKind:'err'}:{};
     legend(S.tab==='reliability'?Object.entries(RUN_COLORS).map(([key,color])=>({key,label:key,color})):undefined,legendOpts);
     const atZ=rows=>rows.filter(r=>nearly(r.z,S.statsZ));
     const zr='z = '+ztext(S.statsZ);
@@ -661,9 +661,9 @@
       const theory=(D.assemblyTheory||[]).filter(r=>r.mass===S.mass);
       const hmExtra=E.halfmassExtra||[];
       $('science-question').textContent='今天质量相近的 halo，过去怎样组装，又在何时达到一半质量？';
-      $('legend-note').textContent=S.halfmassView==='ratio'?'左阴影：halo 16–84%；右误差：bootstrap ±1σ':S.halfmassView==='literature'?'左阴影：halo 16–84%；右虚线：BK09 / COCO 文献基准':'阴影：halo 间 16–84% 分位区间；虚线：Correa-EPS';
-      setHeading('a','质量组装历史',`M₀ ≈ ${fmt(S.mass)} M☉`,'PL 与 BT kₚ=1 的相同最终质量窗口样本；显示 Warren 修正后正质量样本的 M_FOF(z) 中位数、halo 间 16–84% 分位数与 Correa-EPS 预测，单位为 M☉。');
-      chart('chart-a',[...grouped(rows),...grouped(theory,{dash:true}).map(s=>({...s,label:s.label+' · Correa-EPS'}))],{title:'质量组装历史',xLabel:'红移 z',yLabel:'median M_FOF(z) [M☉]',xLog:false,bands:true,marker:projectionZ,intervalLabel:'halo 16–84%'});
+      $('legend-note').textContent=S.halfmassView==='ratio'?'左阴影：halo 16–84%；右误差：bootstrap ±1σ':S.halfmassView==='literature'?'左阴影：halo 16–84%；右虚线：BK09 / COCO 文献基准':'阴影：halo 间 16–84% 分位区间；虚线：EPS ODE (q=3.0)';
+      setHeading('a','质量组装历史',`M₀ ≈ ${fmt(S.mass)} M☉`,'PL 与 BT kₚ=1 的相同最终质量窗口样本；显示 Warren 修正后正质量样本的 M_FOF(z) 中位数、halo 间 16–84% 分位数与 EPS ODE (q=3.0) 预测，单位为 M☉。');
+      chart('chart-a',[...grouped(rows),...grouped(theory,{dash:true}).map(s=>({...s,label:s.label+' · EPS ODE'}))],{title:'质量组装历史',xLabel:'红移 z',yLabel:'median M_FOF(z) [M☉]',xLog:false,bands:true,marker:projectionZ,intervalLabel:'halo 16–84%'});
       if(S.halfmassView==='ratio'&&hmExtra.length){
         const rRows=hmExtra.filter(r=>r.model!=='PL'&&Number.isFinite(r.ratio)).map(r=>({model:r.model,x:r.x,y:r.ratio,lo:r.ratioLo,hi:r.ratioHi,count:r.count}));
         setHeading('b','半质量形成红移 BT / PL','z = 0 · bootstrap ±1σ','BT 相对于 PL 的半质量形成红移比值 z₁/₂(BT) / z₁/₂(PL)，误差棒为 bootstrap ±1σ；可见小质量端 BT 形成显著提前。');
@@ -977,6 +977,7 @@
     'fof_shared_bin_ratios.csv':'FOF 论文分箱 BT/PL 比值',
     'm200c_shared_bin_ratios.csv':'M₂₀₀c 论文分箱 BT/PL 比值',
     'halo_bias_measurements.csv':'SOAP 与 FOF 晕–物质偏置测量表',
+    'halo_bias_paired_ratios.csv':'配对 jackknife 晕–物质偏置 BT/PL 比值',
     'power_spectrum_measurements.csv':'非线性功率谱原始采样',
     'ps25_phase_pair_spectra.csv':'25 h⁻¹ Mpc 相位配对功率谱（v1.2.0）',
     'ps25_phase_pair_ratios.csv':'25 h⁻¹ Mpc 相位配对 BT/PL 比值',

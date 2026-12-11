@@ -225,10 +225,21 @@ window.ARTICLE_EN = {
   '动力学松弛态占比 f_relaxed':'Dynamical relaxed fraction f_relaxed','松弛态 vs 非松弛态浓度':'Relaxed vs. unrelaxed concentration',
   '跨 4 个质量档 · z = 0 径向密度剖面小倍数':'Across 4 mass bins · z = 0 radial density small multiples',
   '同屏比较不同质量晕的内部密度分布与 BT/PL 比值（灰区为 Power 收敛半径以内）；点击任意面板切换上方主图。':'Compare radial profiles and BT/PL ratios across all 4 mass bins (grey: inside Power convergence radius); click any panel to switch the main chart.',
-  '径向密度 ρ(r)':'Density ρ(r)','BT / PL 比值':'BT / PL ratio','三模型配对修正幅度 P_pair / P_single':'Phase-pair correction P_pair / P_single across models'
+  '径向密度 ρ(r)':'Density ρ(r)','BT / PL 比值':'BT / PL ratio','三模型配对修正幅度 P_pair / P_single':'Phase-pair correction P_pair / P_single across models',
+  'EPS ODE (q=3.0) 理论':'EPS ODE (q=3.0) theory','配对 jackknife 晕–物质偏置 BT/PL 比值':'Paired jackknife halo–matter bias BT/PL ratios',
+  'Fig. 7 · 中位质量组装历史与 EPS ODE (q=3.0)':'Fig. 7 · Median mass-assembly histories and EPS ODE (q=3.0)',
+  'Fig. 9 · 浓度–质量关系与 Diemer–Joyce19（含松弛态与散布）':'Fig. 9 · Concentration–mass relation vs. Diemer–Joyce19 (relaxation & scatter)',
+  'Fig. 10 · 相位配对非线性物质功率谱（25 h⁻¹ Mpc · PCS）':'Fig. 10 · Phase-pair nonlinear matter power spectra (25 h⁻¹ Mpc · interlaced PCS)',
+  '论文全文 PDF（v1.2.1 同步编译）':'Complete manuscript PDF (compiled for v1.2.1)',
+  '阴影：halo 间 16–84% 分位区间；虚线：EPS ODE (q=3.0)':'Shading: 16–84% halo scatter; dashed: EPS ODE (q=3.0)',
+  'PL 与 BT kₚ=1 的相同最终质量窗口样本；显示 Warren 修正后正质量样本的 M_FOF(z) 中位数、halo 间 16–84% 分位数与 EPS ODE (q=3.0) 预测，单位为 M☉。':'Matched final-mass samples for PL and BT kₚ=1, showing median Warren-corrected positive-mass M_FOF(z), 16–84% halo scatter, and EPS ODE (q=3.0) predictions in M☉.',
+  'halo 的内部密度分布、浓度与动力学松弛态，是否随输入功率模型改变？':'How do internal halo density profiles, concentrations, and dynamical relaxation respond to the input power model?',
+  '左图对比单实现（虚线）与相位反转配对平均（实线）相对 HMcode2020 的偏离；右图显示三个模型的配对/单实现比值 P_pair / P_single。灰区为 10k_f 以下。':'Left: single realization (dashed) vs. phase-pair average (solid) relative to HMcode2020. Right: phase-pair correction P_pair / P_single across all three models. Grey marks k < 10k_f.'
 };
 
 window.ARTICLE_EN_PATTERNS = [
+  [/^25 h⁻¹ Mpc 相位反转配对抵消大尺度方差（z = ([\d.]+)）$/,(_,z)=>`25 h⁻¹ Mpc phase-pair variance cancellation (z = ${z})`],
+  [/^(.+) · P_sim \/ P_HMcode2020（实线配对 vs 虚线单实现）$/,(_,m)=>`${m} · P_sim / P_HMcode2020 (solid: paired, dashed: single)`],
   [/^保留论文数值点，缺失红移按同一方法从真实 halo 目录补算。质量下限 (.+) M☉；横轴沿用论文的质量坐标定义。$/,(_,mass)=>`Published points are retained; missing redshifts are measured from real halo catalogs using the same method. The minimum mass is ${mass} M☉; mass coordinates follow the paper’s definition.`],
   [/^L = (\d+) h⁻¹ Mpc(（主稿红移采用相位反转配对平均）)?。采用区间 (.+) ≤ k ≤ (.+) h Mpc⁻¹（(\d+)k_f 至 0\.25k_Ny）；HMcode2020 为理论参考。$/,(_,box,pp,lo,hi,km)=>`L = ${box} h⁻¹ Mpc${pp?' (manuscript redshifts use phase-pair averages)':''}. Adopted range: ${lo} ≤ k ≤ ${hi} h Mpc⁻¹ (${km}k_f to 0.25k_Ny). HMcode2020 provides a theoretical reference.`],
   [/^按论文在 256 与 25 h⁻¹ Mpc 盒子中分别测量的 b_hm = ΣP_hm\/ΣP_mm（k 窗口：256 盒 0\.03–0\.15，25 盒 0\.25–0\.60 h Mpc⁻¹），虚线为 (.+) 理论参考。$/,(_,ref)=>`Measured b_hm = ΣP_hm/ΣP_mm in the 256 and 25 h⁻¹ Mpc boxes (k windows: 0.03–0.15 and 0.25–0.60 h Mpc⁻¹, respectively); dashed lines show the ${ref} theoretical reference.`],

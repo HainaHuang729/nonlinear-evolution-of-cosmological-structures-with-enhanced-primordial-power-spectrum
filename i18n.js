@@ -7,8 +7,8 @@
   const originals=new WeakMap(),cache=new Map();
   const han=/[\u3400-\u9fff]/;
   const attributes=['aria-label','aria-valuetext','title','alt','placeholder','data-series'];
-  let language='zh';
-  try{const saved=localStorage.getItem('article-language');if(saved==='en')language='en';}catch{}
+  let language='en';
+  try{const saved=localStorage.getItem('article-language');if(saved==='zh'||saved==='en')language=saved;}catch{}
   const requested=new URL(location.href).searchParams.get('lang');
   if(requested==='en'||requested==='zh')language=requested;
   let observer;
